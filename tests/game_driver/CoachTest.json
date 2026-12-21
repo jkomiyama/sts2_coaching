@@ -1,0 +1,11 @@
+{
+  "id": "CoachTest",
+  "name": "AI Coach test driver",
+  "author": "jkomiyama",
+  "description": "TEST ONLY. Plays by itself to test the coach.",
+  "version": "1.0.0",
+  "has_pck": false,
+  "has_dll": true,
+  "dependencies": [{ "id": "Sts2Coach" }],
+  "affects_gameplay": true
+}

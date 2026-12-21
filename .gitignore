@@ -1,0 +1,7 @@
+.venv/
+__pycache__/
+bin/
+obj/
+/dist/
+/mod/refs/
+/models/

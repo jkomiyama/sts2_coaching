@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- TEST ONLY: plays runs in a copy of the game, through the game's own buttons, so that the coach is tested on real screens (tests/play_in_game.py). -->
+  <PropertyGroup>
+    <TargetFramework>net9.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <LangVersion>latest</LangVersion>
+    <AssemblyName>CoachTest</AssemblyName>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <CopyLocalLockFileAssemblies>false</CopyLocalLockFileAssemblies>
+    <NoWarn>$(NoWarn);CS8632;CS0618;CS0436;CS1998;CS4014;MSB3277;MSB3243</NoWarn>
+    <EnableDefaultItems>false</EnableDefaultItems>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="*.cs" />
+    <Reference Include="sts2" HintPath="../../mod/refs/sts2.publicized.dll" Private="false" />
+    <Reference Include="GodotSharp" HintPath="../../mod/refs/GodotSharp.dll" Private="false" />
+    <Reference Include="0Harmony" HintPath="../../mod/refs/0Harmony.dll" Private="false" />
+    <Reference Include="Sts2Coach" HintPath="obj/Sts2Coach.publicized.dll" Private="false" />
+  </ItemGroup>
+</Project>

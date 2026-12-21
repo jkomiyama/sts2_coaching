@@ -1,0 +1,114 @@
+# AI Coach — Slay the Spire 2 の対人コーチングMOD
+
+[English](#english) · [中文](#中文)
+
+自分でプレイしながら、AIの意見を画面で見られるMODです。AIは強化学習で学習したEMAモデル(最終版の36層、約1.27億パラメーター)で、6キャラクターすべて、A10とDreadで学習しています。**MODは見せるだけで、クリックも自動プレイもしません。**
+
+- 選択のたびに、AIが選ぶ手と確率をパネルに出し、上位3手をカードやボタンの上にも表示します。
+- 勝率、戦闘後のHP、残り階数の予測を出します。
+- あなたの手をAIの手と比べ、一致率を数えます。ランが終わると、差が大きかった5つの選択を並べます。
+- 対象は戦闘、マップ、報酬、カード選択、イベント、ショップ、休憩、宝箱です。マルチプレイには対応していません。
+- ゲームと同じ17言語で表示できます。
+
+## 使い方
+
+必要なもの: Windows、ゲーム本体 v0.115.0、.NET 9 SDK、Python 3.12(または [uv](https://docs.astral.sh/uv/))。NVIDIAのGPUがあれば使い、なければCPUで動きます。
+
+PowerShellで、このフォルダーから順に実行します。
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\setup.ps1                                    # Python環境(約4GB)。GPUなしは -Cpu
+powershell -ExecutionPolicy Bypass -File scripts\fetch_model.ps1                              # モデル(約1GB)をダウンロード
+powershell -ExecutionPolicy Bypass -File scripts\build.ps1                                    # MODのビルド
+powershell -ExecutionPolicy Bypass -File scripts\install.ps1 -Language jpn                    # ゲームの mods\Sts2Coach へ導入
+```
+
+あとは普通にゲームを起動します。AIはゲームと一緒に起動し、一緒に終了します。このフォルダーはMODが使うので、動かしたら `install.ps1` をもう一度実行してください。外すときは `install.ps1 -Uninstall` です。
+
+| キー | 動作 |
+|---|---|
+| F6 | カードやボタンの上の表示を切り替える |
+| F7 | 「先に考える」モード。自分で指すまで助言を隠す |
+| F9 | 隠した助言を今だけ見る |
+| F8 | パネルを隠す・戻す |
+
+パネルはドラッグで動かせます。言語は右上のメニューで変わります。`Auto` はゲームの言語に合わせます。カードや敵の名前は、いつもゲームの言語で出ます。
+
+### モデルの更新
+
+`scripts\fetch_model.ps1` を引数なしで実行すると、公開しているモデルが新しくなっていれば取り直します(Dropbox から。`-ModelUrl` と `-InfoUrl` で別のリンクも指定できます)。学習サーバーから直接取るときは `-Server root@<アドレス> -Port <ポート> -Folder <チェックポイントのフォルダー>` を付けます(次からは引数なしで同じサーバーから取ります)。サイズと読み込みを確かめてから置き換えるので、壊れたファイルや読めないモデルのときは、今のモデルが残ります。
+
+### 設定と記録
+
+`%LOCALAPPDATA%\Sts2Coach` にあります。
+
+- `Sts2Coach.config.json`: 言語、キー、表示する手の数、パネルの大きさ(`hud_scale`)、`device`(`auto`、`cuda:0`、`cpu` など)
+- `decisions-日付.jsonl`: すべての選択と、あなたの手、AIの上位5手
+- `coach.log`、`server.log`: 動かないときに見るログ
+
+## 助言の読み方
+
+- 確率は「AIがその手を選ぶ割合」で、「その手の勝率」ではありません。
+- AIは先読み(探索)をしません。今の盤面をネットワークに1回通して手を選ぶだけなので、応答は速い一方、長い手順を正確に読み切る場面は苦手です。
+- 同じカードが何枚かあるときは1行にまとめ、確率を足しています(`×3`)。
+- 学習で選べなかった手(枠が空いているのにポーションを捨てる、など)には順位を付けません。
+- 対応するのは v0.115.0 です。ゲームが更新されて語彙が変わると、助言は当てになりません。
+
+## 仕組み
+
+ゲーム内のC#が盤面と選択肢を読み、学習時と同じ形式のフレームにして、同じPCのPythonへ送ります(127.0.0.1のみ)。Pythonがモデルで推論し、手ごとの確率を返します。
+
+| 場所 | 内容 |
+|---|---|
+| `mod/src` | MOD本体。パネル、言語、サーバーの起動、手の比較 |
+| `mod/SpireAdvisor`、`mod/HostSrc`、`mod/Shim` | 盤面の読み取りとフレーム作成([spire-advisor](third_party_licenses/spire-advisor.LICENSE)、MIT) |
+| `mod/lang` | 17言語の文 |
+| `server` | 推論サーバー。`server/spire` は [SpireNet](third_party_licenses/spirenet.LICENSE)(MIT) |
+| `tests` | 下のテスト |
+
+### テスト
+
+```powershell
+.venv\Scripts\python tests\server_check.py                                # サーバーだけ
+scripts\build.ps1 -Test; .venv\Scripts\python tests\play_in_game.py C:\sts2-test   # 実ゲーム
+```
+
+`play_in_game.py` は、ゲームのコピー(約3GB)をSteamなし・別のセーブ領域で動かします。テスト専用の自動操作MODが実際のボタンで手を指し、コーチがその手を正しく認識したかを照合します。普段のゲームとセーブには触れません。
+
+### 謝辞
+
+このMODは、先行するSlay the SpireのAIである **[AlphaDefect](https://github.com/hmty-CHEN/AlphaDefect-Public)** と **[SpireNet](https://github.com/YuuLuo/SpireNet)** の成果に多くを負っています。SpireNetからはネットワークと入力の実装(`server/spire`)を、[spire-advisor](https://github.com/YuuLuo/spire-advisor) からはゲームの盤面を読み取ってフレームにするコード(`mod/SpireAdvisor`、`mod/HostSrc`、`mod/Shim`)を使わせていただきました(いずれもYuuLuo、MIT)。AIの学習は、こちらで再実装したエンジンとエンコーダーで行いました。そのエンコーダーはこのコードとフレームが互換になるように作ってあり、ゲーム内では spire-advisor のエンコーダー(`mod/HostSrc`)を手を加えずに使うことで、学習時と同じ入力をAIに渡しています。ネットワーク構造はAlphaDefectとSpireNetを参考にしており、重みはSpireNetの6キャラクター分の学習済みモデルを教師として蒸留したものを出発点に、こちらで強化学習を続けたものです。既存のAlphaDefectやSpireNetはキャラクター・設定ごとに別々のモデルですが、このモデルは6キャラクター×2設定(A10とDread)の12パターンすべてを1つでこなします。これらのプロジェクトなしにこのMODは成り立ちませんでした。深く感謝します。
+
+## English
+
+Play the game yourself and see what an AI would do. The AI is the EMA model of a reinforcement-learning run (the final 36-layer network, about 127 million parameters), trained on all six characters at A10 and in Dread. The mod only shows advice; it never clicks.
+
+Needs Windows, the game at v0.115.0, the .NET 9 SDK and Python 3.12 or uv. An NVIDIA GPU is used if there is one. Run these in PowerShell from this folder, each with `powershell -ExecutionPolicy Bypass -File`:
+
+1. `scripts\setup.ps1` (Python environment; `-Cpu` without a GPU)
+2. `scripts\fetch_model.ps1` (downloads the model, about 1 GB; run it again later to update)
+3. `scripts\build.ps1`
+4. `scripts\install.ps1` (`-Uninstall` takes the mod out again)
+
+F6 badges, F7 "think first" (advice stays hidden until you have moved), F9 show it now, F8 hide the panel. The panel can be dragged, and its menu has the game's 17 languages. A percentage is how often the AI would choose that move, not the move's chance of winning. The AI does not look ahead (no search): it picks a move from one pass of the network over the current board, so it answers fast but can miss long exact lines.
+
+### Acknowledgements
+
+This mod owes much to **[AlphaDefect](https://github.com/hmty-CHEN/AlphaDefect-Public)** and **[SpireNet](https://github.com/YuuLuo/SpireNet)**, earlier AIs for Slay the Spire. It uses SpireNet's network and input code (`server/spire`), and the code of [spire-advisor](https://github.com/YuuLuo/spire-advisor) that reads the game's board into frames (`mod/SpireAdvisor`, `mod/HostSrc`, `mod/Shim`), both by YuuLuo under the MIT license. The AI was trained on our own reimplementation of the engine and the encoder, whose frames are compatible with this code's, so in the game the spire-advisor encoder (`mod/HostSrc`) is used unmodified to give the AI the same input as in training. The network's architecture follows AlphaDefect and SpireNet, and the weights start from a distillation of SpireNet's six trained character models as teachers, then were trained further with our own reinforcement learning. Where AlphaDefect and SpireNet have a separate model for each character and setting, this one model plays all twelve combinations of the six characters and the two settings (A10 and Dread). This mod would not exist without these projects. Our deep thanks to them.
+
+## 中文
+
+自己玩游戏,同时看到AI会怎么选。AI是强化学习训练的EMA模型(最终的36层网络,约1.27亿参数),用全部六个角色在A10和Dread模式下训练。本MOD只显示建议,不会替你点击。
+
+需要 Windows、游戏 v0.115.0、.NET 9 SDK,以及 Python 3.12 或 uv。有 NVIDIA 显卡时会自动使用。在本文件夹中用 PowerShell 依次运行(每条前加 `powershell -ExecutionPolicy Bypass -File`):
+
+1. `scripts\setup.ps1`(Python 环境;没有显卡时加 `-Cpu`)
+2. `scripts\fetch_model.ps1`(下载模型,约1GB;以后再次运行即可更新)
+3. `scripts\build.ps1`
+4. `scripts\install.ps1 -Language zhs`(加 `-Uninstall` 可卸载)
+
+F6 切换标记,F7“先思考”(自己行动之前隐藏建议),F9 立即显示建议,F8 隐藏面板。面板可以拖动,右上角的菜单可以切换游戏支持的17种语言。百分比表示AI选择这一步的概率,不是这一步的胜率。AI不做前瞻搜索:只把当前局面送入网络一次就选出一步,因此响应很快,但不擅长需要精确计算长手顺的局面。
+
+### 致谢
+
+本MOD在很大程度上得益于先前的Slay the Spire AI **[AlphaDefect](https://github.com/hmty-CHEN/AlphaDefect-Public)** 和 **[SpireNet](https://github.com/YuuLuo/SpireNet)**。本MOD使用了SpireNet的网络与输入代码(`server/spire`),以及 [spire-advisor](https://github.com/YuuLuo/spire-advisor) 读取游戏局面并生成帧的代码(`mod/SpireAdvisor`、`mod/HostSrc`、`mod/Shim`),均由YuuLuo以MIT许可发布。AI的训练使用的是我们重新实现的引擎和编码器,其生成的帧与这段代码兼容;因此在游戏中原样使用 spire-advisor 的编码器(`mod/HostSrc`),向AI提供与训练时相同的输入。网络结构参考了AlphaDefect和SpireNet,权重以SpireNet六个角色的已训练模型为教师进行蒸馏作为起点,再由我们继续强化学习训练而成。现有的AlphaDefect和SpireNet按角色和设置分别使用不同的模型,而本模型用一个模型处理6个角色×2种设置(A10和Dread)全部12种组合。没有这些项目就没有本MOD。衷心感谢。
