@@ -176,7 +176,7 @@ public sealed class CoachLoop
         Build(visible);
         if (_state is ScanState.NoRun or ScanState.Multiplayer) { ShowSummary(); return; }
         if (_compared > 0) _hud.SetAgreement(Texts.Get("agreement", 100 * _same / _compared, _same, _compared));
-        _again = _state == ScanState.Ask && _step > 0;   // the decision on the screen is asked again, for its labels
+        _again = _state == ScanState.Ask && _step > 0 && !_peek;   // the decision on the screen is asked again, for its labels (not a look at the map)
         _asked = null;
         _hash = 0;
         _nextScan = 0;
@@ -304,6 +304,7 @@ public sealed class CoachLoop
         {
             if (_marked) _marks.Clear();
             _marked = false;
+            _again = false;   // the decision on the screen has been left: the next one is new, not the same asked again
             if (_state is ScanState.NoRun or ScanState.Multiplayer) _state = ScanState.Busy;
             if (_busySince < 0) _busySince = now;
             string trouble = Trouble(out bool bad);
@@ -544,7 +545,8 @@ public sealed class CoachLoop
             ["you"] = move >= 0 ? a.Labels[move] : null, ["ai"] = top,
             ["same"] = move >= 0 && a.Moves is { Count: > 0 } ? a.Moves[0].Rows.Contains(move) : null, ["win"] = a.Reply?["pwin"]?.DeepClone(),
         };
-        File.AppendAllText(Path.Combine(Log.Dir, $"decisions-{DateTime.Now:yyyyMMdd}.jsonl"), line.ToJsonString(Plain) + "\n");
+        try { File.AppendAllText(Path.Combine(Log.Dir, $"decisions-{DateTime.Now:yyyyMMdd}.jsonl"), line.ToJsonString(Plain) + "\n"); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Log.Warn("the decision log was not written: " + e.Message); }
     }
 
     // ---- runs ----------------------------------------------------------------------------------------------------------

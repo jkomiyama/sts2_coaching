@@ -73,7 +73,7 @@ public sealed class Config
         if (File.Exists(path))
         {
             try { c = JsonSerializer.Deserialize<Config>(File.ReadAllText(path), Json) ?? c; }
-            catch (JsonException e)
+            catch (Exception e) when (e is JsonException or IOException or UnauthorizedAccessException)
             {
                 SpireAdvisor.Log.Warn($"{path} is not valid, using the defaults: {e.Message}");
                 return c;   // (without a path: the broken file is left for its owner to mend)

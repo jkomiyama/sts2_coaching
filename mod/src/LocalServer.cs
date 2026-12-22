@@ -62,6 +62,7 @@ public sealed class LocalServer
                 while (p.StdErr.ReadLine() is { } line)
                 {
                     if (line.StartsWith("ERROR ", StringComparison.Ordinal)) error = line[6..];
+                    else if (line.IndexOf(" ERROR ", StringComparison.Ordinal) is var i and >= 0 && error.Length == 0) error = line[(i + 7)..];   // (a logging line: time, level, text)
                 }
                 p.WaitForExit(5000);
                 if (error.Length == 0) error = "exit code " + p.ExitCode;
