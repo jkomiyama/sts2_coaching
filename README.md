@@ -12,6 +12,20 @@
 
 このMODは最小限の機能しかありません。自分の使い方に合わせて、自由に改造することをおすすめします。
 
+## AIの強さ
+
+AIが自分でプレイしたときの勝率です。各マス1,024戦、合わせて12,288戦で、かっこ内は95%信頼区間です。
+
+| キャラクター | A10 | Dread |
+|---|---|---|
+| Ironclad | 90.4% (88.5–92.1) | 41.1% (38.1–44.2) |
+| Silent | 90.3% (88.4–92.0) | 36.7% (33.8–39.7) |
+| Defect | 93.0% (91.2–94.4) | 47.3% (44.2–50.3) |
+| Regent | 94.2% (92.6–95.5) | 42.4% (39.4–45.4) |
+| Necrobinder | 89.3% (87.2–91.0) | 35.2% (32.3–38.1) |
+| Fool | 64.9% (62.0–67.8) | 14.3% (12.2–16.5) |
+| **6キャラ平均** | **87.0%** (5,347勝 / 6,144戦) | **36.1%** (2,221勝 / 6,144戦) |
+
 ## 使い方
 
 必要なもの: Windows、ゲーム本体 v0.115.0、.NET 9 SDK、Python 3.12(または [uv](https://docs.astral.sh/uv/))。NVIDIAのGPUがあれば使い、なければCPUで動きます。
@@ -96,6 +110,20 @@ Needs Windows, the game at v0.115.0, the .NET 9 SDK and Python 3.12 or uv. An NV
 
 F6 badges, F7 "think first" (advice stays hidden until you have moved), F9 show it now, F8 hide the panel. The panel can be dragged, and its menu has the game's 17 languages. A percentage is how often the AI would choose that move, not the move's chance of winning. The AI does not look ahead (no search): it picks a move from one pass of the network over the current board, so it answers fast but can miss long exact lines.
 
+### Strength of the AI
+
+Win rates of the AI playing on its own: 1,024 runs per cell, 12,288 in all; 95% confidence intervals in brackets.
+
+| Character | A10 | Dread |
+|---|---|---|
+| Ironclad | 90.4% (88.5–92.1) | 41.1% (38.1–44.2) |
+| Silent | 90.3% (88.4–92.0) | 36.7% (33.8–39.7) |
+| Defect | 93.0% (91.2–94.4) | 47.3% (44.2–50.3) |
+| Regent | 94.2% (92.6–95.5) | 42.4% (39.4–45.4) |
+| Necrobinder | 89.3% (87.2–91.0) | 35.2% (32.3–38.1) |
+| Fool | 64.9% (62.0–67.8) | 14.3% (12.2–16.5) |
+| **All six** | **87.0%** (5,347 / 6,144) | **36.1%** (2,221 / 6,144) |
+
 ### Acknowledgements
 
 This mod owes much to **[AlphaDefect](https://github.com/hmty-CHEN/AlphaDefect-Public)** and **[SpireNet](https://github.com/YuuLuo/SpireNet)**, earlier AIs for Slay the Spire. It uses SpireNet's network and input code (`server/spire`), and the code of [spire-advisor](https://github.com/YuuLuo/spire-advisor) that reads the game's board into frames (`mod/SpireAdvisor`, `mod/HostSrc`, `mod/Shim`), both by YuuLuo under the MIT license. The AI was trained on our own reimplementation of the engine and the encoder, whose frames are compatible with this code's, so in the game the spire-advisor encoder (`mod/HostSrc`) is used unmodified to give the AI the same input as in training. The network's architecture follows AlphaDefect and SpireNet, and the weights start from a distillation of SpireNet's six trained character models as teachers, then were trained further with our own reinforcement learning. Where AlphaDefect and SpireNet have a separate model for each character and setting, this one model plays all twelve combinations of the six characters and the two settings (A10 and Dread). This mod would not exist without these projects. Our deep thanks to them.
@@ -114,6 +142,20 @@ This mod owes much to **[AlphaDefect](https://github.com/hmty-CHEN/AlphaDefect-P
 4. `scripts\install.ps1 -Language zhs`(加 `-Uninstall` 可卸载)
 
 F6 切换标记,F7“先思考”(自己行动之前隐藏建议),F9 立即显示建议,F8 隐藏面板。面板可以拖动,右上角的菜单可以切换游戏支持的17种语言。百分比表示AI选择这一步的概率,不是这一步的胜率。AI不做前瞻搜索:只把当前局面送入网络一次就选出一步,因此响应很快,但不擅长需要精确计算长手顺的局面。
+
+### AI的强度
+
+AI自己游玩时的胜率:每格1,024局,共12,288局,括号内为95%置信区间。
+
+| 角色 | A10 | Dread |
+|---|---|---|
+| Ironclad | 90.4% (88.5–92.1) | 41.1% (38.1–44.2) |
+| Silent | 90.3% (88.4–92.0) | 36.7% (33.8–39.7) |
+| Defect | 93.0% (91.2–94.4) | 47.3% (44.2–50.3) |
+| Regent | 94.2% (92.6–95.5) | 42.4% (39.4–45.4) |
+| Necrobinder | 89.3% (87.2–91.0) | 35.2% (32.3–38.1) |
+| Fool | 64.9% (62.0–67.8) | 14.3% (12.2–16.5) |
+| **六个角色平均** | **87.0%** (5,347胜 / 6,144局) | **36.1%** (2,221胜 / 6,144局) |
 
 ### 致谢
 
