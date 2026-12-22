@@ -496,7 +496,7 @@ public sealed class CoachLoop
         if (_compared > 0) _hud.SetAgreement(Texts.Get("agreement", 100 * _same / _compared, _same, _compared));
     }
 
-    private static string Percent(double p) => (p * 100).ToString(p >= 0.995 ? "0" : "0.0");
+    private static string Percent(double p) => Hud.Percent(p);
 
     /// <summary>In a card prompt: the card that was picked since, or how the prompt ended.</summary>
     private static int SelectionStep(Asked a, ScanResult now)

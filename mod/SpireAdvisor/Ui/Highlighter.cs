@@ -473,7 +473,7 @@ public sealed class Highlighter
                 m.Node = t.Node;
                 m.Rank = rank;
                 m.Role = t.Role;
-                string pct = (ranked[rank].prob * 100).ToString(ranked[rank].prob >= 0.995 ? "0" : "0.0") + "%";
+                string pct = Sts2Coach.Hud.Percent(ranked[rank].prob) + "%";
                 m.Badge.Text = t.Role == 1
                     ? Sts2Coach.Texts.Get("target")
                     : rank == 0 ? "AI " + pct : (rank + 1) + "  " + pct;

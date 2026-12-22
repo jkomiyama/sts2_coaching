@@ -14,6 +14,13 @@ public readonly record struct HudRow(string Text, double? Prob, bool Best);
 /// </summary>
 public sealed class Hud : IDisposable
 {
+    /// <summary>A probability as a percentage with one decimal, rounded down, so that the shown values never add up to more than 100.</summary>
+    public static string Percent(double p)
+    {
+        double v = Math.Floor(Math.Clamp(p, 0, 1) * 1000 + 1e-6) / 10;
+        return v >= 100 ? "100" : v.ToString("0.0");
+    }
+
     public static readonly Color Gold = new(0.86f, 0.70f, 0.38f);
     public static readonly Color Cream = new(0.95f, 0.91f, 0.82f);
     private static readonly Color Muted = new(0.68f, 0.66f, 0.62f);
@@ -159,7 +166,7 @@ public sealed class Hud : IDisposable
             double p = h.Prob ?? 0;
             r.Fill.Size = new Vector2((float)Math.Max(p * BarWidth, p > 0 ? 2 : 0) * _scale, 10 * _scale);
             r.Fill.Color = h.Best ? Gold : Bar;
-            r.Pct.Text = (p * 100).ToString(p >= 0.995 ? "0" : "0.0") + "%";
+            r.Pct.Text = Percent(p) + "%";
             r.Pct.AddThemeColorOverride("font_color", c);
         }
         Resize();
