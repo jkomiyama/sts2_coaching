@@ -30,9 +30,21 @@ AIが自分でプレイしたときの勝率です。各マス1,024戦、合わ�
 
 Codex などのAIエージェントに「https://github.com/jkomiyama/sts2_coaching をMODとしてインストールする方法」と聞くのがおすすめです。手順を案内し、そのまま実行もしてくれます。
 
-必要なもの: Windows、ゲーム本体 v0.115.0、.NET 9 SDK、Python 3.12(または [uv](https://docs.astral.sh/uv/))。NVIDIAのGPUがあれば使い、なければCPUで動きます。
+### かんたん導入(おすすめ)
 
-PowerShellで、このフォルダーから順に実行します。
+必要なもの: Windows、ゲーム本体 v0.115.0、インターネット接続、空き容量 約5GB。.NET SDK や Python は要りません。NVIDIAのGPUがあれば使い、なければCPUで動きます。
+
+1. [Releases](https://github.com/jkomiyama/sts2_coaching/releases) から `Sts2Coach-…zip` をダウンロードし、好きな場所に展開します。
+2. ゲームを閉じて、展開したフォルダーの `install.bat` をダブルクリックします。AIの実行環境(PyTorch)とモデル(約1GB)を自動でダウンロードし、MODをゲームに入れます。初回は数分〜十数分かかります。
+3. 普通にゲームを起動します。MODを読み込むか聞かれたら許可してください。
+
+初回にWindowsのファイアウォールが「Python の一部の機能をブロックしました」と聞いてきたら、ブロックしたままでかまいません。AIとの通信はこのPCの中だけ(127.0.0.1)で、外からの接続は要りません。
+
+展開したフォルダーはAIが使うので、消したり動かしたりしないでください(動かしたら `install.bat` をもう一度実行します)。外すときは `uninstall.bat` です。
+
+### 開発者向け(ソースから)
+
+必要なもの: 上に加えて .NET 9 SDK、Python 3.12(または [uv](https://docs.astral.sh/uv/))。PowerShellで、このフォルダーから順に実行します。
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File scripts\setup.ps1                                    # Python環境(約4GB)。GPUなしは -Cpu
@@ -54,7 +66,13 @@ powershell -ExecutionPolicy Bypass -File scripts\install.ps1 -Language jpn      
 
 ### モデルの更新
 
-`scripts\fetch_model.ps1` を引数なしで実行すると、公開しているモデルが新しくなっていれば取り直します(Dropbox から。`-ModelUrl` と `-InfoUrl` で別のリンクも指定できます)。学習サーバーから直接取るときは `-Server root@<アドレス> -Port <ポート> -Folder <チェックポイントのフォルダー>` を付けます(次からは引数なしで同じサーバーから取ります)。サイズと読み込みを確かめてから置き換えるので、壊れたファイルや読めないモデルのときは、今のモデルが残ります。
+`update_model.bat`(ソースからなら `scripts\fetch_model.ps1`)を実行すると、公開しているモデルが新しくなっていれば取り直します。ゲームは開いたままでよく、次の起動から新しいモデルを使います。ダウンロード先は GitHub 上の `model_source.json` で管理しているので、リンクが変わっても配布し直す必要はありません。新しいモデルが今のコードで読めない(ネットワークの作りが変わった)ときは今のモデルを残し、新しいリリースのダウンロードを案内します。`-ModelUrl` と `-InfoUrl` で別のリンクも指定できます。学習サーバーから直接取るときは `-Server root@<アドレス> -Port <ポート> -Folder <チェックポイントのフォルダー>` を付けます(次からは引数なしで同じサーバーから取ります)。サイズと読み込みを確かめてから置き換えるので、壊れたファイルや読めないモデルのときは、今のモデルが残ります。
+
+### リリースとモデル更新(配布する人向け)
+
+- `scripts\make_release.ps1` で `dist\release\Sts2Coach-<MODの版>-game<ゲームの版>.zip` ができます。これを GitHub Releases に載せます。DLLはゲームの版に合わせてビルドされるので、ゲームが更新されたら作り直して新しいリリースを出します。
+- モデルだけを新しくするときは、Dropbox の同じファイル(`coach-latest-ema.pt` と `.json`)を上書きします。共有リンクはそのままなので、利用者は `update_model.bat` で受け取れます。リンクが変わったら `model_source.json` を書き換えてプッシュします。
+- ネットワークの作りが変わったモデルは、`server` のコードを合わせたうえで新しいリリースとして出します。
 
 ### 設定と記録
 
@@ -105,7 +123,9 @@ The mod has only the bare minimum of features: you are encouraged to modify it t
 
 The easiest way is to ask an AI agent such as Codex "How do I install https://github.com/jkomiyama/sts2_coaching as a mod?"; it can walk you through the steps and run them for you.
 
-Needs Windows, the game at v0.115.0, the .NET 9 SDK and Python 3.12 or uv. An NVIDIA GPU is used if there is one. Run these in PowerShell from this folder, each with `powershell -ExecutionPolicy Bypass -File`:
+**Easy install:** download `Sts2Coach-…zip` from [Releases](https://github.com/jkomiyama/sts2_coaching/releases) and unzip it anywhere; close the game and double-click `install.bat`. It downloads the AI's runtime (PyTorch) and the model (about 1 GB) and puts the mod into the game; no .NET SDK or Python is needed. Leave the folder where it is. `update_model.bat` fetches a newer model when there is one, `uninstall.bat` takes the mod out. If the Windows firewall asks about Python, you can leave it blocked: the coach talks to its AI on this PC only (127.0.0.1). Needs Windows, the game at v0.115.0 and about 5 GB of free space; an NVIDIA GPU is used if there is one.
+
+**From the source** (needs also the .NET 9 SDK and Python 3.12 or uv): run these in PowerShell from this folder, each with `powershell -ExecutionPolicy Bypass -File`:
 
 1. `scripts\setup.ps1` (Python environment; `-Cpu` without a GPU)
 2. `scripts\fetch_model.ps1` (downloads the model, about 1 GB; run it again later to update)
@@ -140,7 +160,9 @@ This mod owes much to **[AlphaDefect](https://github.com/hmty-CHEN/AlphaDefect-P
 
 推荐向 Codex 等AI代理提问“如何把 https://github.com/jkomiyama/sts2_coaching 作为MOD安装”,它会说明步骤并可直接替你执行。
 
-需要 Windows、游戏 v0.115.0、.NET 9 SDK,以及 Python 3.12 或 uv。有 NVIDIA 显卡时会自动使用。在本文件夹中用 PowerShell 依次运行(每条前加 `powershell -ExecutionPolicy Bypass -File`):
+**简易安装:** 从 [Releases](https://github.com/jkomiyama/sts2_coaching/releases) 下载 `Sts2Coach-…zip` 并解压到任意位置;关闭游戏后双击 `install.bat`。它会自动下载AI的运行环境(PyTorch)和模型(约1GB)并把MOD装进游戏,不需要 .NET SDK 或 Python。解压后的文件夹请不要移动。有新模型时运行 `update_model.bat` 即可更新,`uninstall.bat` 用于卸载。如果 Windows 防火墙询问是否允许 Python,保持阻止即可:本MOD只在本机(127.0.0.1)内与AI通信。需要 Windows、游戏 v0.115.0 和约5GB可用空间;有 NVIDIA 显卡时会自动使用。
+
+**从源码安装**(另需 .NET 9 SDK,以及 Python 3.12 或 uv):在本文件夹中用 PowerShell 依次运行(每条前加 `powershell -ExecutionPolicy Bypass -File`):
 
 1. `scripts\setup.ps1`(Python 环境;没有显卡时加 `-Cpu`)
 2. `scripts\fetch_model.ps1`(下载模型,约1GB;以后再次运行即可更新)

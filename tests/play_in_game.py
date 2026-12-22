@@ -63,8 +63,11 @@ def report(out, coach_data):
     runs = list(dict.fromkeys(l["run"] for l in logged))
     said = {(runs.index(l["run"]) + 1, l["step"]): l for l in logged}
     good, bad, kinds = 0, [], collections.Counter()
-    for m in driver:
-        if m["what"] != "move": continue
+    # A click the game did not take (e.g. while Neow is still talking after a lost run) is tried again, maybe with another
+    # move: only the last move the driver made at a decision is the one the coach can have seen.
+    last = {(m["run"], m["step"]): i for i, m in enumerate(driver) if m["what"] == "move"}
+    for i, m in enumerate(driver):
+        if m["what"] != "move" or last[(m["run"], m["step"])] != i: continue
         kinds[m["kind"]] += 1
         l = said.get((m["run"], m["step"]))
         if l and l["you"] == m["label"]: good += 1

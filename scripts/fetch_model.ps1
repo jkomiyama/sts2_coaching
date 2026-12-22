@@ -1,11 +1,12 @@
 # Fetches the newest model and checks it before it replaces the one in models\.
-#   scripts\fetch_model.ps1                     from the public download links below (or the links given with -InfoUrl and -ModelUrl)
+#   scripts\fetch_model.ps1                     from the public download links in model_source.json: the copy on GitHub (so that
+#                                               a new link reaches every player without a new release), else the one in this folder;
+#                                               -InfoUrl and -ModelUrl give other links
 #   scripts\fetch_model.ps1 -Server root@<address> -Port <port> -Folder <checkpoint folder>
 #       over SSH from the training run: the newest *-latest-ema.pt in that folder and its .json (remembered in models\source.json,
 #       so that a later call without arguments takes the same way)
 param([string]$Server = '', [int]$Port = 0, [string]$Folder = '',
-      [string]$InfoUrl = 'https://www.dropbox.com/scl/fi/mlolx5eklnihuiiy81xzp/coach-latest-ema.json?rlkey=fbeoz0mra6ndh4063js5qooxj&dl=1',
-      [string]$ModelUrl = 'https://www.dropbox.com/scl/fi/ohqdcszus1tt6kwv7561q/coach-latest-ema.pt?rlkey=e0g0v22z9hlm33g90knr8o9h1&dl=1')
+      [string]$InfoUrl = '', [string]$ModelUrl = '')
 . "$PSScriptRoot\common.ps1"
 $models = Join-Path $Root 'models'; $name = 'coach-latest-ema'; $saved = Join-Path $models 'source.json'
 $source = if (Test-Path $saved) { Get-Content $saved -Raw | ConvertFrom-Json } else { $null }
@@ -29,7 +30,14 @@ if ($ssh) {
     }
     function Get-Model([string]$To) { Invoke-Checked 'scp' { scp -P $Port "${Server}:$remote.pt" $To } }
 } else {
-    if (-not $ModelUrl) { throw 'The download link of the model is not set yet: give -ModelUrl, or -Server for the training run.' }
+    if (-not $ModelUrl -or -not $InfoUrl) {
+        $ErrorActionPreference = 'Continue'
+        $t = curl.exe -fsL --max-time 20 'https://raw.githubusercontent.com/jkomiyama/sts2_coaching/main/model_source.json'
+        $ErrorActionPreference = 'Stop'
+        $links = if ($LASTEXITCODE -eq 0 -and $t) { ($t -join '') | ConvertFrom-Json } else { Write-Warning 'GitHub did not answer: the links in this folder are used'; Get-Content "$Root\model_source.json" -Raw | ConvertFrom-Json }
+        if (-not $InfoUrl) { $InfoUrl = $links.info }
+        if (-not $ModelUrl) { $ModelUrl = $links.model }
+    }
     $direct = { param($u) if ($u -match 'dropbox\.com') { $u -replace '([?&])dl=0', '${1}dl=1' } else { $u } }
     $InfoUrl = & $direct $InfoUrl; $ModelUrl = & $direct $ModelUrl
     function Get-Info {
@@ -57,7 +65,7 @@ for ($try = 1; ; $try++) {
 Write-Host 'checking it ...'
 $ErrorActionPreference = 'Continue'
 & "$Root\.venv\Scripts\python.exe" -c "import sys; sys.path.insert(0, sys.argv[1]); from coach_engine import Coach; c = Coach(sys.argv[2]); print(c.hello())" "$Root\server" "$new\$name.pt"
-if ($LASTEXITCODE -ne 0) { throw "This checkpoint does not fit the coach's network code (the training code has probably changed). The old model stays; the new file is in $new." }
+if ($LASTEXITCODE -ne 0) { throw "This model does not fit the coach's code (the network has probably changed): download the newest release of the coach. The old model stays; the new file is in $new." }
 $ErrorActionPreference = 'Stop'
 [IO.File]::WriteAllText("$new\$name.json", ($info | ConvertTo-Json -Compress))
 foreach ($e in 'pt', 'json') { Move-Item "$new\$name.$e" "$models\$name.$e" -Force }
