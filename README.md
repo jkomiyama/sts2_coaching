@@ -28,7 +28,7 @@ AIが自分でプレイしたときの勝率です。各マス1,024戦、合わ�
 
 ## 使い方
 
-Claude Code などのAIエージェントに「https://github.com/jkomiyama/sts2_coaching をMODとしてインストールする方法」と聞くのがおすすめです。手順を案内し、そのまま実行もしてくれます。
+Codex などのAIエージェントに「https://github.com/jkomiyama/sts2_coaching をMODとしてインストールする方法」と聞くのがおすすめです。手順を案内し、そのまま実行もしてくれます。
 
 必要なもの: Windows、ゲーム本体 v0.115.0、.NET 9 SDK、Python 3.12(または [uv](https://docs.astral.sh/uv/))。NVIDIAのGPUがあれば使い、なければCPUで動きます。
 
@@ -103,7 +103,7 @@ Play the game yourself and see what an AI would do. The AI is the EMA model of a
 
 The mod has only the bare minimum of features: you are encouraged to modify it to suit your own use.
 
-The easiest way is to ask an AI agent such as Claude Code "How do I install https://github.com/jkomiyama/sts2_coaching as a mod?"; it can walk you through the steps and run them for you.
+The easiest way is to ask an AI agent such as Codex "How do I install https://github.com/jkomiyama/sts2_coaching as a mod?"; it can walk you through the steps and run them for you.
 
 Needs Windows, the game at v0.115.0, the .NET 9 SDK and Python 3.12 or uv. An NVIDIA GPU is used if there is one. Run these in PowerShell from this folder, each with `powershell -ExecutionPolicy Bypass -File`:
 
@@ -138,7 +138,7 @@ This mod owes much to **[AlphaDefect](https://github.com/hmty-CHEN/AlphaDefect-P
 
 本MOD只有最基本的功能,欢迎根据自己的需要自由修改。
 
-推荐向 Claude Code 等AI代理提问“如何把 https://github.com/jkomiyama/sts2_coaching 作为MOD安装”,它会说明步骤并可直接替你执行。
+推荐向 Codex 等AI代理提问“如何把 https://github.com/jkomiyama/sts2_coaching 作为MOD安装”,它会说明步骤并可直接替你执行。
 
 需要 Windows、游戏 v0.115.0、.NET 9 SDK,以及 Python 3.12 或 uv。有 NVIDIA 显卡时会自动使用。在本文件夹中用 PowerShell 依次运行(每条前加 `powershell -ExecutionPolicy Bypass -File`):
 
