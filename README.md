@@ -10,6 +10,8 @@
 - 対象は戦闘、マップ、報酬、カード選択、イベント、ショップ、休憩、宝箱です。マルチプレイには対応していません。
 - ゲームと同じ17言語で表示できます。
 
+このMODは最小限の機能しかありません。自分の使い方に合わせて、自由に改造することをおすすめします。
+
 ## 使い方
 
 必要なもの: Windows、ゲーム本体 v0.115.0、.NET 9 SDK、Python 3.12(または [uv](https://docs.astral.sh/uv/))。NVIDIAのGPUがあれば使い、なければCPUで動きます。
@@ -83,6 +85,8 @@ scripts\build.ps1 -Test; .venv\Scripts\python tests\play_in_game.py C:\sts2-test
 
 Play the game yourself and see what an AI would do. The AI is the EMA model of a reinforcement-learning run (the final 36-layer network, about 127 million parameters), trained on all six characters at A10 and in Dread. The mod only shows advice; it never clicks.
 
+The mod has only the bare minimum of features: you are encouraged to modify it to suit your own use.
+
 Needs Windows, the game at v0.115.0, the .NET 9 SDK and Python 3.12 or uv. An NVIDIA GPU is used if there is one. Run these in PowerShell from this folder, each with `powershell -ExecutionPolicy Bypass -File`:
 
 1. `scripts\setup.ps1` (Python environment; `-Cpu` without a GPU)
@@ -99,6 +103,8 @@ This mod owes much to **[AlphaDefect](https://github.com/hmty-CHEN/AlphaDefect-P
 ## 中文
 
 自己玩游戏,同时看到AI会怎么选。AI是强化学习训练的EMA模型(最终的36层网络,约1.27亿参数),用全部六个角色在A10和Dread模式下训练。本MOD只显示建议,不会替你点击。
+
+本MOD只有最基本的功能,欢迎根据自己的需要自由修改。
 
 需要 Windows、游戏 v0.115.0、.NET 9 SDK,以及 Python 3.12 或 uv。有 NVIDIA 显卡时会自动使用。在本文件夹中用 PowerShell 依次运行(每条前加 `powershell -ExecutionPolicy Bypass -File`):
 
