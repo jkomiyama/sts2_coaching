@@ -12,7 +12,7 @@ $out = Join-Path $Root 'dist\release'
 $stage = Join-Path $out $name
 if (Test-Path $stage) { Remove-Item $stage -Recurse -Force }
 New-Item -ItemType Directory -Force "$stage\scripts", "$stage\dist" | Out-Null
-foreach ($f in 'install.bat', 'uninstall.bat', 'update_model.bat', 'model_source.json', 'README.md') { Copy-Item "$Root\$f" $stage }
+foreach ($f in 'install.bat', 'uninstall.bat', 'update_model.bat', 'model_source.json', 'README.md', 'LICENSE') { Copy-Item "$Root\$f" $stage }
 foreach ($d in 'vocab', 'third_party_licenses') { Copy-Item "$Root\$d" $stage -Recurse }
 Copy-Item "$Root\dist\Sts2Coach" "$stage\dist" -Recurse
 Copy-Item "$Root\server" $stage -Recurse

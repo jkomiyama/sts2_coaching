@@ -115,6 +115,10 @@ scripts\build.ps1 -Test; .venv\Scripts\python tests\play_in_game.py C:\sts2-test
 
 このMODは、先行するSlay the SpireのAIである **[AlphaDefect](https://github.com/hmty-CHEN/AlphaDefect-Public)** と **[SpireNet](https://github.com/YuuLuo/SpireNet)** の成果に多くを負っています。SpireNetからはネットワークと入力の実装(`server/spire`)を、[spire-advisor](https://github.com/YuuLuo/spire-advisor) からはゲームの盤面を読み取ってフレームにするコード(`mod/SpireAdvisor`、`mod/HostSrc`、`mod/Shim`)を使わせていただきました(いずれもYuuLuo、MIT)。AIの学習は、こちらで再実装したエンジンとエンコーダーで行いました。そのエンコーダーはこのコードとフレームが互換になるように作ってあり、ゲーム内では spire-advisor のエンコーダー(`mod/HostSrc`)を手を加えずに使うことで、学習時と同じ入力をAIに渡しています。ネットワーク構造はAlphaDefectとSpireNetを参考にしており、重みはSpireNetの6キャラクター分の学習済みモデルを教師として蒸留したものを出発点に、こちらで強化学習を続けたものです。既存のAlphaDefectやSpireNetはキャラクター・設定ごとに別々のモデルですが、このモデルは6キャラクター×2設定(A10とDread)の12パターンすべてを1つでこなします。これらのプロジェクトなしにこのMODは成り立ちませんでした。深く感謝します。
 
+### ライセンス
+
+このレポジトリは [MITライセンス](LICENSE) です。改造・再配布は自由です(著作権表示とライセンス文を残してください)。同梱している spire-advisor と SpireNet のコードも MIT で、それぞれのライセンス文は [third_party_licenses](third_party_licenses/) にあります。
+
 ## English
 
 Play the game yourself and see what an AI would do. The AI is the EMA model of a reinforcement-learning run (the final 36-layer network, about 127 million parameters), trained on all six characters at A10 and in Dread. The mod only shows advice; it never clicks.
@@ -152,6 +156,10 @@ Win rates of the AI playing on its own: 1,024 runs per cell, 12,288 in all; 95% 
 
 This mod owes much to **[AlphaDefect](https://github.com/hmty-CHEN/AlphaDefect-Public)** and **[SpireNet](https://github.com/YuuLuo/SpireNet)**, earlier AIs for Slay the Spire. It uses SpireNet's network and input code (`server/spire`), and the code of [spire-advisor](https://github.com/YuuLuo/spire-advisor) that reads the game's board into frames (`mod/SpireAdvisor`, `mod/HostSrc`, `mod/Shim`), both by YuuLuo under the MIT license. The AI was trained on our own reimplementation of the engine and the encoder, whose frames are compatible with this code's, so in the game the spire-advisor encoder (`mod/HostSrc`) is used unmodified to give the AI the same input as in training. The network's architecture follows AlphaDefect and SpireNet, and the weights start from a distillation of SpireNet's six trained character models as teachers, then were trained further with our own reinforcement learning. Where AlphaDefect and SpireNet have a separate model for each character and setting, this one model plays all twelve combinations of the six characters and the two settings (A10 and Dread). This mod would not exist without these projects. Our deep thanks to them.
 
+### License
+
+This repository is under the [MIT License](LICENSE). You are free to modify and redistribute it, keeping the copyright notice and the license text. The bundled spire-advisor and SpireNet code is also MIT; their license texts are in [third_party_licenses](third_party_licenses/).
+
 ## 中文
 
 自己玩游戏,同时看到AI会怎么选。AI是强化学习训练的EMA模型(最终的36层网络,约1.27亿参数),用全部六个角色在A10和Dread模式下训练。本MOD只显示建议,不会替你点击。
@@ -188,3 +196,7 @@ AI自己游玩时的胜率:每格1,024局,共12,288局,括号内为95%置信区�
 ### 致谢
 
 本MOD在很大程度上得益于先前的Slay the Spire AI **[AlphaDefect](https://github.com/hmty-CHEN/AlphaDefect-Public)** 和 **[SpireNet](https://github.com/YuuLuo/SpireNet)**。本MOD使用了SpireNet的网络与输入代码(`server/spire`),以及 [spire-advisor](https://github.com/YuuLuo/spire-advisor) 读取游戏局面并生成帧的代码(`mod/SpireAdvisor`、`mod/HostSrc`、`mod/Shim`),均由YuuLuo以MIT许可发布。AI的训练使用的是我们重新实现的引擎和编码器,其生成的帧与这段代码兼容;因此在游戏中原样使用 spire-advisor 的编码器(`mod/HostSrc`),向AI提供与训练时相同的输入。网络结构参考了AlphaDefect和SpireNet,权重以SpireNet六个角色的已训练模型为教师进行蒸馏作为起点,再由我们继续强化学习训练而成。现有的AlphaDefect和SpireNet按角色和设置分别使用不同的模型,而本模型用一个模型处理6个角色×2种设置(A10和Dread)全部12种组合。没有这些项目就没有本MOD。衷心感谢。
+
+### 许可证
+
+本仓库采用 [MIT许可证](LICENSE)。可以自由修改和再发布(请保留版权声明和许可证文本)。附带的 spire-advisor 和 SpireNet 代码同样为MIT许可,其许可证文本见 [third_party_licenses](third_party_licenses/)。
