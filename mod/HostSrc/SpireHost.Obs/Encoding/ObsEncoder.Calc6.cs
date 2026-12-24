@@ -1867,7 +1867,7 @@ public sealed partial class ObsEncoder
                             if (sc.DmgVar >= 0)
                             {
                                 int nv = _w.CollectVarsOf(T.Cards, sc.Row, _calcVarIdx);
-                                if (!CalcVar(nv, sc.DmgVar, er, out per, allowEnchant: sc.DmgAllowEnchant)) per = sc.DmgUntargeted;
+                                per = CalcDmgOn(in sc, nv, er);
                             }
                             else per = sc.DmgUntargeted;
                             if (per > 0) seqCardDmg += per * Math.Max(1, sc.Hits) * stepEffReplay[step];
@@ -1894,7 +1894,7 @@ public sealed partial class ObsEncoder
                             if (ac.DmgVar >= 0)
                             {
                                 int nv = _w.CollectVarsOf(T.Cards, ac.Row, _calcVarIdx);
-                                if (!CalcVar(nv, ac.DmgVar, er, out per, allowEnchant: ac.DmgAllowEnchant)) per = ac.DmgUntargeted;
+                                per = CalcDmgOn(in ac, nv, er);
                             }
                             else per = ac.DmgUntargeted;
                             if (per <= 0) continue;
@@ -3280,10 +3280,7 @@ public sealed partial class ObsEncoder
             if (cc.DmgVar >= 0)
             {
                 int nv = _w.CollectVarsOf(T.Cards, cc.Row, _calcVarIdx);
-                if (!CalcVar(nv, cc.DmgVar, e, out per, allowEnchant: cc.DmgAllowEnchant))
-                {
-                    per = cc.DmgUntargeted;
-                }
+                per = CalcDmgOn(in cc, nv, e);
             }
             else
             {

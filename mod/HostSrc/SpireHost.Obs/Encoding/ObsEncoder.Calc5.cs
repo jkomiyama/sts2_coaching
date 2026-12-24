@@ -1492,7 +1492,8 @@ public sealed partial class ObsEncoder
         ReadOnlySpan<int> overrideHitDmg,
         ReadOnlySpan<bool> foeDeadOverride,
         int extraSelfUnpoweredDmg,
-        ReadOnlySpan<int> extraExplosiveHits)
+        ReadOnlySpan<int> extraExplosiveHits,
+        bool allDeadEndsFight = true)
     {
         if (!_calc5HasCombat)
         {
@@ -1553,6 +1554,23 @@ public sealed partial class ObsEncoder
                 ApplyOne(extraExplosiveHits[ei], powered: false, unblockable: false, out _);
                 if (totalLoss >= playerHp) return totalLoss;
             }
+        }
+        // Every foe dead: the fight ends now and the turn's end never comes; Burning Blood / Black Blood heal at the
+        // victory (the training engine's EndTurnPreview Loss with every foe killed). Not when a foe keeps the fight
+        // going (Adaptable, Steam Eruption, Illusion, Reattach with another, Infested...: allDeadEndsFight false).
+        if (allDeadEndsFight && foeDeadOverride.Length > 0 && foeDeadOverride.IndexOf(false) < 0)
+        {
+            Player victor = _run.Players[_calc5Seat];
+            int heal = 0;
+            foreach (RelicModel r in victor.Relics)
+            {
+                if (r is BurningBlood || r is BlackBlood)
+                {
+                    heal += (int)r.DynamicVars.Heal.BaseValue;
+                }
+            }
+            int room = Math.Max(0, victor.Creature.MaxHp - playerHp + totalLoss);
+            return Math.Max(0, totalLoss - Math.Min(heal, room));
         }
         // Now add end-of-turn block before EOT & enemy hits
         curBlock += Math.Max(0, eotBlock);
@@ -2018,7 +2036,8 @@ public sealed partial class ObsEncoder
                             }
                         }
                         hpLossMinWithPot = SimCalc5Loss(baseMidTurnBlock, baseEndBlock, _calc5Intangible, _calc5Buffers, _calc5OstyHp, _calc5Thorns,
-                            _calc5SkipEnemyTurn, default, foeDeadOverride[..nLivingFoes], 0, extraExpHits[..nExp]);
+                            _calc5SkipEnemyTurn, default, foeDeadOverride[..nLivingFoes], 0, extraExpHits[..nExp],
+                            allDeadEndsFight: Options.Calc6Truth && allReqCanEnd);
                     }
                 }
             }
@@ -2116,7 +2135,8 @@ public sealed partial class ObsEncoder
                 {
                     int selfDmg = isFoul ? Math.Max(0, dv.IntValue) : 0;
                     hpLossMinWithPot = SimCalc5Loss(baseMidTurnBlock, baseEndBlock, _calc5Intangible, _calc5Buffers, _calc5OstyHp, _calc5Thorns,
-                        _calc5SkipEnemyTurn, default, foeDeadOverride[..nLivingFoes], selfDmg, extraExpHits[..nExp]);
+                        _calc5SkipEnemyTurn, default, foeDeadOverride[..nLivingFoes], selfDmg, extraExpHits[..nExp],
+                        allDeadEndsFight: Options.Calc6Truth && allReqCanEnd);
                 }
             }
             else if (pot is BlockPotion || pot is ShipInABottle || pot is Fortifier || pot is HeartOfIron)
@@ -2684,8 +2704,10 @@ public sealed partial class ObsEncoder
                 auxAmt = addTh;
                 if (isSeatCalc && addTh > 0)
                 {
-                    hpLossMinWithPot = SimCalc5Loss(baseMidTurnBlock, baseEndBlock, _calc5Intangible, _calc5Buffers, _calc5OstyHp, _calc5Thorns + addTh,
-                        _calc5SkipEnemyTurn, default, default, 0, default);
+                    // Thorns take nothing away: the cards' best play stays (baseLossMin), the sim from the turn's base
+                    // only counts when the thorns do better.
+                    hpLossMinWithPot = Math.Min(baseLossMin, SimCalc5Loss(baseMidTurnBlock, baseEndBlock, _calc5Intangible, _calc5Buffers, _calc5OstyHp, _calc5Thorns + addTh,
+                        _calc5SkipEnemyTurn, default, default, 0, default));
                 }
             }
             else if (pot is BoneBrew)
@@ -2696,8 +2718,9 @@ public sealed partial class ObsEncoder
                 auxAmt = sumAmt;
                 if (isSeatCalc && sumAmt > 0)
                 {
-                    hpLossMinWithPot = SimCalc5Loss(baseMidTurnBlock, baseEndBlock, _calc5Intangible, _calc5Buffers, _calc5OstyHp + sumAmt, _calc5Thorns,
-                        _calc5SkipEnemyTurn, default, default, 0, default);
+                    // As Liquid Bronze: Osty's summon takes nothing away from the cards' best play.
+                    hpLossMinWithPot = Math.Min(baseLossMin, SimCalc5Loss(baseMidTurnBlock, baseEndBlock, _calc5Intangible, _calc5Buffers, _calc5OstyHp + sumAmt, _calc5Thorns,
+                        _calc5SkipEnemyTurn, default, default, 0, default));
                 }
             }
             else if (pot is FocusPotion || pot is StarPotion || pot is KingsCourage || pot is PrecisionPotion

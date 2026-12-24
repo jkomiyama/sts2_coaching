@@ -2326,6 +2326,7 @@ public sealed partial class ObsEncoder
                     c.OnceBlkSlot0Bonus = onceBlk.Active ? Math.Max(0, blkSlot0Single - blkNoSingle) : 0;
                     c.OnceBlk2xBonus = onceBlk.Extra2xSlots > 0 ? Math.Max(0, blk2xSingle - blkNoSingle) : 0;
                 }
+                c.Block += CalcFeelNoPainCardBlock(player, card, hand, c.Cost, replayMult, corruption, shadowmeldAmt);
             }
             c.HasHits = CalcVar(nv, _cCalcHits, -1, out int h) || CalcVar(nv, _cHitCount, -1, out h);
             if (!c.HasHits && TryReadUnprintedHits(card, out h))
@@ -2513,6 +2514,19 @@ public sealed partial class ObsEncoder
             : csFrostBlock;
         if (playerSide)
         {
+            // Feel No Pain: the turn's end exhausts the Ethereal cards left in the hand, each gives its block
+            // (FeelNoPainPower.AfterCardExhausted, before the enemies' turn).
+            // It joins Plating's, which every end block below starts from.
+            if (FindPowerFast<FeelNoPainPower>(player.Creature) is { } fnpPower)
+            {
+                foreach (CardModel hc in hand)
+                {
+                    if (hc.Keywords.Contains(CardKeyword.Ethereal))
+                    {
+                        plating += fnpPower.Amount;
+                    }
+                }
+            }
             int rawEndBlock = plating + frostBlock
                 + (orichalcum && block == 0 ? _cOrichalcumBlock : 0)
                 + (fakeOrichalcum && block == 0 ? _cFakeOrichalcumBlock : 0)
@@ -4095,6 +4109,56 @@ public sealed partial class ObsEncoder
         return _distinctBlkPlays.Count;
     }
 
+    /// <summary>
+    /// Feel No Pain's block for the cards a play exhausts now (itself with Exhaust or Corruption, Fiend Fire's hand, Second
+    /// Wind's non-Attacks), with the change of its block for the Ethereal cards that the turn's end exhausts: one fewer for
+    /// an Ethereal card the play exhausts now, more stacks for the Feel No Pain card (FeelNoPainPower.AfterCardExhausted,
+    /// an Unpowered block; Feral keeps a free Attack in the hand). Once per play of the card, not per replay.
+    /// </summary>
+    private int CalcFeelNoPainCardBlock(Player player, CardModel card, IReadOnlyList<CardModel> hand, int cost, int plays,
+        bool corruption, int shadowmeldAmt)
+    {
+        int stacks = FindPowerFast<FeelNoPainPower>(player.Creature)?.Amount ?? 0;
+        bool adds = card is FeelNoPain;
+        if (stacks <= 0 && !adds)
+        {
+            return 0;
+        }
+        int exhausted = 0, removed = 0, ethereal = 0;
+        foreach (CardModel o in hand)
+        {
+            bool eth = o.Keywords.Contains(CardKeyword.Ethereal);
+            if (eth)
+            {
+                ethereal++;
+            }
+            if (!ReferenceEquals(o, card) && (card is FiendFire || (card is SecondWind && o.Type != CardType.Attack)))
+            {
+                exhausted++;
+                if (eth)
+                {
+                    removed++;
+                }
+            }
+        }
+        bool toHand = FindPowerFast<FeralPower>(player.Creature) is { DisplayAmount: > 0 }
+            && card.Type == CardType.Attack && cost == 0 && !card.IsDupe;
+        bool toExhaust = (corruption && card.Type == CardType.Skill)
+            || (!toHand && !card.IsDupe && card.Type != CardType.Power && card.Keywords.Contains(CardKeyword.Exhaust));
+        if (!toHand && card.Keywords.Contains(CardKeyword.Ethereal))
+        {
+            removed++;
+        }
+        int block = ApplyShadowmeld(Math.Max(0, stacks), shadowmeldAmt);
+        int delta = -block * removed;
+        if (adds && card.DynamicVars.TryGetValue("Power", out DynamicVar? pv))
+        {
+            int more = pv.IntValue * plays;
+            delta += (ApplyShadowmeld(Math.Max(0, stacks + more), shadowmeldAmt) - block) * (ethereal - removed);
+        }
+        return Math.Max(0, block * (exhausted + (toExhaust ? 1 : 0)) + delta);
+    }
+
     private static int ApplyShadowmeld(int val, int shadowmeldAmt)
     {
         if (shadowmeldAmt <= 0 || val <= 0)
@@ -4106,6 +4170,29 @@ public sealed partial class ObsEncoder
     }
 
     /// <summary>SHOWN of the card's staged VARS row (var id, target row); negative values clamp to 0.</summary>
+    /// <summary>
+    /// A calc card's damage on foe row <paramref name="er"/>: its per-target VARS row, else the untargeted value. A
+    /// single-target card no play can aim now (a choice is open) has no per-target row at all: then its preview on that
+    /// foe, the damage it deals once played (the game's, as the training engine computes it).
+    /// </summary>
+    private int CalcDmgOn(in CalcCard c, int nv, int er)
+    {
+        if (CalcVar(nv, c.DmgVar, er, out int targeted, c.DmgAllowEnchant))
+        {
+            return targeted;
+        }
+        if (!c.DmgAllowEnchant && c.Model is CardModel card && card.TargetType == TargetType.AnyEnemy && !HasPlayAction(card))
+        {
+            int ei = er - _cs!._allies.Count;
+            string name = c.DmgVar == _cCalcDamage ? "CalculatedDamage" : c.DmgVar == _cOstyDamage ? "OstyDamage" : "Damage";
+            if (ei >= 0 && ei < _cs._enemies.Count && TryTargetedVar(card, _cs._enemies[ei], name, out int shown))
+            {
+                return Math.Max(shown, 0);
+            }
+        }
+        return c.DmgUntargeted;
+    }
+
     private bool CalcVar(int nv, int varId, int targetRow, out int shown, bool allowEnchant = false, bool onlyEnchant = false)
     {
         for (int k = 0; k < nv; k++)
@@ -4562,7 +4649,7 @@ public sealed partial class ObsEncoder
             if (c.DmgVar >= 0)
             {
                 int nv = _w.CollectVarsOf(T.Cards, c.Row, _calcVarIdx);
-                pe = CalcVar(nv, c.DmgVar, e, out int targeted, c.DmgAllowEnchant) ? targeted : c.DmgUntargeted;
+                pe = CalcDmgOn(in c, nv, e);
             }
             if (Options.CalcClassTruthMisc && c.Model is Nail && !ArrowCmd.CreatureIsImpaledByArrow(enemy))
             {

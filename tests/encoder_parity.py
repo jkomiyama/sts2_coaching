@@ -8,9 +8,16 @@ every decision where the two games stand at the same point their 32 tables and 6
 Game g: character g % 6, A10 Standard for even g // 6, Dread for odd, seed 2412240000 + g. The engine is the checkout's
 third_party/engine/sts2-serve-cal in WSL (distro sts2), as in tests/play_engine.py, or a Windows build given with --engine. Moves
 are random among the actions both offer (in a fight a card 95% of the time, else the end of the turn); a game stops where the two
-part (another decision, gold, HP, potions, creatures or hand). Prints per character the decisions compared, those with a
+part (another decision, gold, HP, potions, creatures, the hand, or the cards of the piles and the deck without their order:
+SpireHost's own simulation drifts from the game now and then, while the engine keeps to the C# headless, so a card one side has
+elsewhere or not at all is the game's, not the input's). Prints per character the decisions compared, those with a
 difference and the most frequent differing cells (table.column entity: rust value, host value). Started again with the same
 folder it goes on with the games that are missing.
+
+A page only one side shows is played by that side alone and not compared: SpireHost skips a lone choice (a lone path on the
+map, an event page with one option, one card to select) and shows what the engine does by itself (the Proceed that ends an
+event, the confirmation of a selected card, the opening of a chest, the gold of a reward). Each game keeps the engine's moves
+(rust_moves), so a game that parts can be replayed on another engine.
 """
 import argparse, collections, json, os, random, re, struct, subprocess, sys, time
 from pathlib import Path
@@ -32,7 +39,8 @@ COLUMNS = {1: "ZONE SEAT POS COUNT CARD_ID UPGRADE ENERGY_COST COST_FLAGS ENERGY
 # The column naming a row's entity (CARDS card, VARS var name, CREATURES monster, POWERS power) and its vocabulary category.
 ENTITY = {1: (4, "card"), 2: (3, "var_name"), 3: (3, "monster"), 4: (1, "power"), 5: (2, None), 6: (1, None), 7: (2, None)}
 MAX_STEPS = 3000
-END_TURN, PLAY_CARD, DISCARD_POTION, SKIP = 1, 3, 5, 10   # spire.schema.Verb
+END_TURN, PLAY_CARD, USE_POTION, DISCARD_POTION, TRAVEL, SELECT_CARD, CONFIRM, CANCEL, SKIP, CHOOSE_OPTION, PROCEED, OPEN_CHEST = \
+    1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 14   # spire.schema.Verb
 
 
 def seed_text(n):
@@ -113,8 +121,11 @@ def worker(a, k):
     for g in games:
         if g in done: continue
         ch = CHARACTERS[g % 6]; n = 2412240000 + g; rng = random.Random(g); t0 = time.time()
-        rec = dict(game=g, character=ch, mode=("Standard", "Dread")[mode], seed=seed_text(n), compared=0, diff_decisions=0, cells={}, end=None)
+        rec = dict(game=g, character=ch, mode=("Standard", "Dread")[mode], seed=seed_text(n), compared=0, diff_decisions=0, cells={}, end=None,
+                   rust_moves=[])
         rust = Engine(engine_cmd, engine_env)
+        def move(j):
+            rec["rust_moves"].append(j); rust.send(dict(op="step", action=j))
         try:
             if host is None: host = subprocess.Popen(host_cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, bufsize=0, env=host_env)
             write_message(host.stdin, encode_reset(ResetCmd((char_id[ch],), 10, n, flags=RESET_FLAGS)))
@@ -122,8 +133,9 @@ def worker(a, k):
             rust.send(dict(op="reset", mode="run", seed=seed_text(n), character=ch, ascension=10, game_mode=rec["mode"], auto_gold=False,
                            auto_relics=False, snapshots=True, route_summary=True, combat_enhanced=True, module_v2=True, module_v21=True,
                            module_v22=True))   # the training run's reset (code/czech.py)
+            held = None   # the engine's frame, kept while SpireHost alone takes a step
             for i in range(MAX_STEPS):
-                o = parse(rust.recv())
+                o = held if held is not None else parse(rust.recv()); held = None
                 if not f.is_obs or not len(f.actions) or not len(o.cand_ints): rec["end"] = "over"; break
                 w = o.tok_feats[o.tok_ints[:, 4] <= -200].flatten().astype(np.int32)
                 x, y = tables(w), tables(np.asarray(f.words))
@@ -131,15 +143,32 @@ def worker(a, k):
                 idx = {int(s): int(orig) for orig, s in pairs}
                 # Decisions only one side asks: a lone End Turn of the engine's, a reward it takes by hand.
                 if len(idx) == 1 and 0 in idx and x[15][0, 0] == 1 and (f.kind != w[16] or len(y[15]) != 1 or w[36] != f.gvals[20]):
-                    rust.send(dict(op="step", action=int(idx[0]))); continue
+                    move(int(idx[0])); continue
                 if w[16] == 4 and (f.kind == 5 or x[0][0, 8] < y[0][0, 8] or len(x[7][x[7][:, 1] == 1]) < len(y[7][y[7][:, 1] == 1])):
-                    pay = next((j for j, l in enumerate(x[15]) if j in idx and l[0] == 11 and x[12][l[3], 7] == 7), min(idx)) \
-                        if f.kind == 4 and x[0][0, 8] == y[0][0, 8] else min(idx)
-                    rust.send(dict(op="step", action=int(idx[pay]))); continue
-                if (not np.array_equal(x[7][x[7][:, 1] == 1, 2:4], y[7][y[7][:, 1] == 1, 2:4]) or w[16] != f.kind or w[17] != f.gvals[1]
-                        or x[0][0, 8] != y[0][0, 8] or x[0][0, 5] != y[0][0, 5] or not np.array_equal(x[3][:, 3:6], y[3][:, 3:6])
-                        or not np.array_equal(x[1][x[1][:, 0] == 1, 4:6], y[1][y[1][:, 0] == 1, 4:6])):
-                    rec["end"] = dict(parted=i, floor=int(w[17])); break
+                    # The reward SpireHost took itself: its gold, a potion, or the card reward it opened (OPTIONS: KEY_ID 3 cards,
+                    # 4 gold with its AMOUNT, REF_TABLE 7 a potion), never a potion to drink.
+                    opts = [(j, x[12][l[3]]) for j, l in enumerate(x[15]) if j in idx and l[0] == CHOOSE_OPTION]
+                    if x[0][0, 8] < y[0][0, 8]: pick = [j for j, r in opts if r[3] == 4 and r[6] == y[0][0, 8] - x[0][0, 8]]
+                    elif f.kind == 4: pick = [j for j, r in opts if r[7] == 7]
+                    else: pick = [j for j, r in opts if r[3] == 3]
+                    move(int(idx[(pick or [j for j, _ in opts] or [min(idx)])[0]])); continue
+                lone = lambda t: [j for j, r in enumerate(t) if r[0] not in (USE_POTION, DISCARD_POTION)]
+                hl, rl = lone(y[15]), lone(x[15])
+                if [y[15][j].tolist() for j in hl] != [x[15][j].tolist() for j in rl]:
+                    if [int(y[15][j][0]) for j in hl] in ([PROCEED], [OPEN_CHEST], [CONFIRM], [CONFIRM, CANCEL]):
+                        write_message(host.stdin, encode_step(f.step_id, hl[0])); f = parse_frame(read_message(host.stdout)); held = o; continue
+                    if len(rl) == 1 and x[15][rl[0]][0] in (PROCEED, TRAVEL, CHOOSE_OPTION, SELECT_CARD) and rl[0] in idx:
+                        move(int(idx[rl[0]])); continue
+                # (The cards of the draw, discard and exhaust piles and of the deck, without their order: id, upgrade, enchantment.)
+                cards = lambda t: sorted(map(tuple, t[np.isin(t[:, 0], (2, 3, 4, 6))][:, [0, 4, 5, 12]].tolist()))
+                why = [n for n, bad in (
+                    ("potions", not np.array_equal(x[7][x[7][:, 1] == 1, 2:4], y[7][y[7][:, 1] == 1, 2:4])),
+                    ("decision", w[16] != f.kind), ("floor", w[17] != f.gvals[1]), ("gold", x[0][0, 8] != y[0][0, 8]),
+                    ("hp", x[0][0, 5] != y[0][0, 5]), ("creatures", not np.array_equal(x[3][:, 3:6], y[3][:, 3:6])),
+                    ("hand", not np.array_equal(x[1][x[1][:, 0] == 1][:, [4, 5, 12]], y[1][y[1][:, 0] == 1][:, [4, 5, 12]])),
+                    ("cards", cards(x[1]) != cards(y[1]))) if bad]
+                if why:
+                    rec["end"] = dict(parted=i, floor=int(w[17]), why=why); break
                 rec["compared"] += 1; names = set()
                 for t, (p, q) in enumerate(zip(x + [w[16:80].reshape(1, -1)], y + [np.array(f.gvals).reshape(1, -1)])):
                     if p.shape != q.shape:
@@ -161,7 +190,7 @@ def worker(a, k):
                 if not common: rec["end"] = dict(no_common_action=i, floor=int(w[17])); break
                 j, l, _ = choose(x, common, rng, w[16] == 2)
                 write_message(host.stdin, encode_step(f.step_id, l)); f = parse_frame(read_message(host.stdout))
-                rust.send(dict(op="step", action=int(idx[j])))
+                move(int(idx[j]))
             else:
                 rec["end"] = "max_steps"
         except Exception as e:
@@ -191,7 +220,8 @@ def report(a):
         if not rs: continue
         comp, diff = sum(r["compared"] for r in rs), sum(r["diff_decisions"] for r in rs)
         errors = sum(isinstance(r["end"], dict) and "error" in r["end"] for r in rs)
-        print(f"{ch}: {len(rs)} games, {comp} decisions compared, {diff} with a difference ({100 * diff / max(comp, 1):.1f}%), {errors} errors")
+        over = sum(r["end"] == "over" for r in rs)
+        print(f"{ch}: {len(rs)} games ({over} to the end), {comp} decisions compared, {diff} with a difference ({100 * diff / max(comp, 1):.1f}%), {errors} errors")
         cells = collections.Counter()
         for r in rs: cells.update(r["cells"])
         groups = collections.Counter()

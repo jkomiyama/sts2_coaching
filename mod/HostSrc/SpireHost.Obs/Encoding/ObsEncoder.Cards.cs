@@ -1134,4 +1134,56 @@ public sealed partial class ObsEncoder
             dv.PreviewValue = _savedVals[at++];
         }
     }
+
+    /// <summary>
+    /// The value variable <paramref name="name"/> of card <paramref name="c"/> shows previewed on <paramref name="target"/>
+    /// (TargetPreviews' value, CardPreviewMode.Normal); every value is restored afterwards.
+    /// </summary>
+    private bool TryTargetedVar(CardModel c, Creature target, string name, out int shown)
+    {
+        shown = 0;
+        DynamicVarSet set = c.DynamicVars;
+        if (!set.TryGetValue(name, out DynamicVar? dv) || !IsNumeric(dv))
+        {
+            return false;
+        }
+        DynamicVarSet? eset = c.Enchantment?.DynamicVars;
+        int saved = Save(set, 0);
+        if (eset != null)
+        {
+            Save(eset, saved);
+        }
+        try
+        {
+            Preview(c, set, eset, target, unpowered: false, CardPreviewMode.Normal);
+            shown = (int)dv.PreviewValue;
+            return true;
+        }
+        finally
+        {
+            Restore(set, 0);
+            if (eset != null)
+            {
+                Restore(eset, saved);
+            }
+        }
+    }
+
+    /// <summary>True if the decision lets the card be played (TargetPreviews writes a single-target card's rows from these).</summary>
+    private bool HasPlayAction(CardModel c)
+    {
+        if (_d == null)
+        {
+            return false;
+        }
+        List<LegalAction> actions = _d.Actions;
+        for (int i = 0; i < actions.Count; i++)
+        {
+            if (actions[i].Verb == Verb.PlayCard && ReferenceEquals(actions[i].Source.Object, c))
+            {
+                return true;
+            }
+        }
+        return false;
+    }
 }
