@@ -107,9 +107,12 @@ powershell -ExecutionPolicy Bypass -File scripts\install.ps1 -Language jpn      
 ```powershell
 .venv\Scripts\python tests\server_check.py                                # サーバーだけ
 scripts\build.ps1 -Test; .venv\Scripts\python tests\play_in_game.py C:\sts2-test   # 実ゲーム
+.venv\Scripts\python tests\encoder_parity.py <学習用リポジトリ> <SpireHost.exeのフォルダ> <結果のフォルダ>   # 入力の照合
 ```
 
 `play_in_game.py` は、ゲームのコピー(約3GB)をSteamなし・別のセーブ領域で動かします。テスト専用の自動操作MODが実際のボタンで手を指し、コーチがその手を正しく認識したかを照合します。普段のゲームとセーブには触れません。
+
+`encoder_parity.py` は、コーチのC#(`mod/HostSrc` から作ったv0.115.0のSpireHost)と学習に使ったRustエンジン(学習用リポジトリの `third_party/engine/sts2-serve-cal`、WSL上)に同じシードで同じ手を打たせ、局面ごとにSpireNetの入力(32の表と64の語)を比べます。既定は6キャラ×1024戦で、半分がA10スタンダード、半分がDreadです。キャラごとに、違いのあった局面の割合と、多かった違いを表示します。
 
 ### 謝辞
 
