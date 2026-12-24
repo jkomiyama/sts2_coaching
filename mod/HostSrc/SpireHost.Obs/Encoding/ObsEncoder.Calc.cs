@@ -39,6 +39,35 @@ public sealed partial class ObsEncoder
 {
     // ---- vocab ids, resolved once (a missing name throws for required ids) ----
     private bool _calcReady;
+
+    // ---- the foes as the player's Thorns, Reflect and Flame Barrier find them in their turn (CalcSimLoss, SimCalc5Loss) ----
+    private readonly bool[] _thCanDie = new bool[SchemaX1.FoeMaxRows];
+    private readonly int[] _thBlock = new int[SchemaX1.FoeMaxRows];
+    private readonly int[] _thSlip = new int[SchemaX1.FoeMaxRows];
+    private readonly bool[] _thIntangible = new bool[SchemaX1.FoeMaxRows];
+    private readonly int[] _thShell = new int[SchemaX1.FoeMaxRows];
+
+    /// <summary>
+    /// One hit of the player's Thorns, Reflect or Flame Barrier on foe sf in its turn: unpowered, 1 with Intangible, through
+    /// the block it has then, 1 a hit with Slippery (a stack spent), Hardened Shell's rest at most. True if it dies.
+    /// </summary>
+    private bool ThornsStrike(int sf, int d, Span<int> simHp, Span<int> simBlk, Span<int> simSlip, Span<int> simShell)
+    {
+        if (d <= 0) return false;
+        if (_thIntangible[sf] && d > 1) d = 1;
+        int b = Math.Min(simBlk[sf], d);
+        simBlk[sf] -= b;
+        d -= b;
+        if (d > 0 && simSlip[sf] > 0)
+        {
+            d = 1;
+            simSlip[sf]--;
+        }
+        d = Math.Min(d, Math.Max(0, simShell[sf]));
+        if (simShell[sf] != int.MaxValue) simShell[sf] -= d;
+        simHp[sf] -= d;
+        return simHp[sf] <= 0;
+    }
     private int _cPlating, _cConstrict, _cBuffer, _cIntangible, _cHardenedShell, _cSlippery, _cSkittish;
     private int _cAccuracy, _cStrength, _cPhantomBlades;
     private int _cVoidForm, _cFreeCard, _cFreeAttack, _cFreeSkill, _cFreePower, _cVeilpiercer, _cEnsemble, _cCorruption;
@@ -520,13 +549,18 @@ public sealed partial class ObsEncoder
         bool doThornsReflect = ((Options.UseThornsTruncCalc && (thorns > 0 || reflect > 0)) || (Options.CalcClassTruthMisc && flameBarrier > 0)) && nFoe > 0;
         Span<int> simHp = stackalloc int[doThornsReflect ? nFoe : 0];
         Span<int> simBlk = stackalloc int[doThornsReflect ? nFoe : 0];
+        Span<int> simSlip = stackalloc int[doThornsReflect ? nFoe : 0];
+        Span<int> simShell = stackalloc int[doThornsReflect ? nFoe : 0];
         Span<bool> simDead = stackalloc bool[doThornsReflect ? nFoe : 0];
         if (doThornsReflect)
         {
             for (int f = 0; f < nFoe; f++)
             {
                 simHp[f] = foeHp[f];
-                simBlk[f] = foeBlock[f];
+                // (Its block is gone at the start of its turn, Creature.AfterTurnStart, unless Barricade keeps it.)
+                simBlk[f] = _thBlock[f];
+                simSlip[f] = _thSlip[f];
+                simShell[f] = _thShell[f];
                 simDead[f] = !foeDeadOverride.IsEmpty && foeDeadOverride[f];
             }
         }
@@ -680,14 +714,9 @@ public sealed partial class ObsEncoder
                 continue;
             }
             // BeforeDamageReceived: ThornsPower hits attacker before ApplyDamageResults (current hit still lands; subsequent hits stop if attacker dies).
-            if (doThornsReflect && Options.UseThornsTruncCalc && thorns > 0 && _hitPowered[i] && sf >= 0 && foeCanDie[sf] && !simDead[sf])
+            if (doThornsReflect && Options.UseThornsTruncCalc && thorns > 0 && _hitPowered[i] && sf >= 0 && (foeCanDie[sf] || _thCanDie[sf]) && !simDead[sf])
             {
-                int td = thorns;
-                int tb = Math.Min(simBlk[sf], td);
-                simBlk[sf] -= tb;
-                td -= tb;
-                simHp[sf] -= td;
-                if (simHp[sf] <= 0)
+                if (ThornsStrike(sf, thorns, simHp, simBlk, simSlip, simShell))
                 {
                     simDead[sf] = true;
                     if (foeExplosive[sf] > 0)
@@ -702,14 +731,9 @@ public sealed partial class ObsEncoder
             // AfterDamageReceived: ReflectPower (when blocked > 0) & FlameBarrierPower (on any powered attack) deal unpowered recoil if player survived.
             int afterRecoil = (Options.UseThornsTruncCalc && reflect > 0 && blocked > 0 ? blocked : 0)
                 + (Options.CalcClassTruthMisc && flameBarrier > 0 ? flameBarrier : 0);
-            if (doThornsReflect && afterRecoil > 0 && _hitPowered[i] && sf >= 0 && foeCanDie[sf] && !simDead[sf] && totalLoss < playerHp)
+            if (doThornsReflect && afterRecoil > 0 && _hitPowered[i] && sf >= 0 && (foeCanDie[sf] || _thCanDie[sf]) && !simDead[sf] && totalLoss < playerHp)
             {
-                int rd = afterRecoil;
-                int rb = Math.Min(simBlk[sf], rd);
-                simBlk[sf] -= rb;
-                rd -= rb;
-                simHp[sf] -= rd;
-                if (simHp[sf] <= 0)
+                if (ThornsStrike(sf, afterRecoil, simHp, simBlk, simSlip, simShell))
                 {
                     simDead[sf] = true;
                     if (foeExplosive[sf] > 0)
@@ -1859,6 +1883,7 @@ public sealed partial class ObsEncoder
         int arrows = Math.Max(_w.Get(T.Seats, s, SeatC.ArrowsAvailable), 0);
         int melodyBits = _w.Get(T.Seats, s, SeatC.MelodyBits);
         int endDmg = 0, endLoss = 0;
+        int handTurnEndDmg = 0;
         int nCand = 0;
         int nCards = _w.Count(T.Cards);
         bool beforeDoomHand = Options.CalcNecroRegentTruth && playerDoom > 0;
@@ -1892,6 +1917,7 @@ public sealed partial class ObsEncoder
                 if (CalcVar(nv, _cDamage, -1, out int d))
                 {
                     endDmg += d;
+                    handTurnEndDmg += d;
                     int hitD = Options.CalcWitheringPresence && intangible && card is Wither ? Math.Min(d, 1) : d;
                     AddCalcHit(ref nHits, hitD, poweredAttack: false, unblockable: false, beforePlayerDoom: beforeDoomHand);
                 }
@@ -2534,6 +2560,23 @@ public sealed partial class ObsEncoder
                 + (rippleBasin && attacksPlayedTurn == 0 ? _cRippleBasinBlock : 0);
             endBlock = (Options.CalcBlockAndLethalGuards && shadowmeldAmt > 0 ? ApplyShadowmeld(rawEndBlock, shadowmeldAmt) : rawEndBlock)
                 + csFrostEff;
+            // ParryingShield.AfterSideTurnEnd: with at least its Block left after the turn's end (the end block, less the
+            // hand's turn-end damage), it deals its Damage to a random enemy; the only hittable one takes it, as an orb's.
+            if (Options.Calc5Truth && nHittable == 1)
+            {
+                foreach (RelicModel rel in player.Relics)
+                {
+                    if (rel is ParryingShield ps && block + endBlock - handTurnEndDmg >= ps.DynamicVars.Block.IntValue)
+                    {
+                        int pd = Math.Max(0, ps.DynamicVars.Damage.IntValue);
+                        if (pd > 0)
+                        {
+                            csSingleDmg += pd;
+                            if (nEotSingleHits < eotSingleHits.Length) eotSingleHits[nEotSingleHits++] = pd;
+                        }
+                    }
+                }
+            }
             if (constrict > 0)
             {
                 endDmg += constrict;
@@ -2607,19 +2650,39 @@ public sealed partial class ObsEncoder
             foeHpSpan[f] = ehp;
             foeBlockSpan[f] = Math.Max(0, eblk);
             int orbEndFoe = guarOrbEndDmg + (playerSide ? csDarkPerFoe[f] : 0);
+            // The foe the player's Thorns, Reflect and Flame Barrier hurt in its turn: it dies unless it comes back (Adaptable,
+            // Illusion, Steam Eruption, Reattach with another) or Hard to Kill or Buffer keep it; Skittish and Curl Up answer
+            // card attacks only (SkittishPower.AfterAttack, CurlUpPower.AfterDamageReceived). The Thorns a potion gives count as
+            // well as the ones the player has (no needFoeDeathCheck).
+            int eiTh = e - allyCount;
+            Creature? enTh = eiTh >= 0 && eiTh < _cs._enemies.Count ? _cs._enemies[eiTh] : null;
+            bool thImmune = enTh == null || deathGuarded[f] || foeSteamEruption[f] > 0
+                || FindPowerFast<HardToKillPower>(enTh) != null || FindPowerFast<BufferPower>(enTh) != null;
+            _thCanDie[f] = !thImmune && ehp > 0 && Hook.ShouldDie(_run, _cs, enTh!, out _);
+            _thBlock[f] = enTh != null && FindPowerFast<BarricadePower>(enTh) != null ? Math.Max(0, eblk) : 0;
+            _thSlip[f] = foeSlippery[f];
+            _thIntangible[f] = enTh != null && FindPowerFast<IntangiblePower>(enTh) != null;
+            _thShell[f] = hardenedShellRem[f];
+            // The orbs and powers of the turn's end and the poison of the foe's turn are no card attacks: Skittish gains no
+            // block from them, and Hardened Shell only caps the HP they take (eotShellOk).
+            bool eotNonSlipGuarded = enTh == null || deathGuarded[f] || FindPowerFast<BufferPower>(enTh) != null
+                || FindPowerFast<IntangiblePower>(enTh) != null || FindPowerFast<HardToKillPower>(enTh) != null
+                || FindPowerFast<CurlUpPower>(enTh) != null;
+            bool eotGuarded = eotNonSlipGuarded || foeSlippery[f] > 0;
+            bool eotShellOk = ehp <= hardenedShellRem[f];
             int poison = skipEnemyTurn ? 0 : Math.Max(0, _w.Get(T.Creatures, e, CreatureC.PoisonNextTurn));
             // Calc6r4 (H1): AdaptablePower (TestSubject Phase 1/2) revives after death, so it stays guarded/deathGuarded
             // for permanent combat-kill flags (FOE.KILL=0), BUT EOT Orb or Enemy-Turn-Start Poison knocking it to <=0 HP
             // runs BEFORE ExecuteEnemyTurn -> AdaptablePower.AfterDeath -> TriggerDeadState (RESPAWN_MOVE), 100% cancelling
             // its pending attack intent for this turn!
             bool allowAdaptableKnockout = Options.Calc6Truth && foeAdaptable[f] && !nonDeathDmgGuarded[f];
-            bool foeNotEotGuarded = !guarded[f] || (allowAdaptableKnockout && foeSlippery[f] == 0);
+            bool foeNotEotGuarded = !eotGuarded || (allowAdaptableKnockout && foeSlippery[f] == 0);
             bool orbKills;
             bool purePoisonKills;
             bool combinedOrbPoisonKills;
             if (Options.Calc5Truth && foeSlippery[f] > 0)
             {
-                bool nonSlipFree = !nonSlipperyGuarded[f] || allowAdaptableKnockout;
+                bool nonSlipFree = !eotNonSlipGuarded || allowAdaptableKnockout;
                 int eiSlip = e - allyCount;
                 Creature? enemySlip = eiSlip >= 0 && eiSlip < _cs._enemies.Count ? _cs._enemies[eiSlip] : null;
                 int eotHpDmg = 0;
@@ -2656,6 +2719,10 @@ public sealed partial class ObsEncoder
                 combinedOrbPoisonKills = (Options.CalcClassTruthMisc || Options.Calc4Truth) && playerSide && !skipEnemyTurn && !orbKills && !purePoisonKills
                     && orbEndFoe > 0 && poison > 0 && _w.Get(T.Creatures, e, CreatureC.Hittable) == 1 && ehp >= 0 && foeNotEotGuarded
                     && (ehp - Math.Max(0, orbEndFoe - Math.Max(0, eblk))) <= poison;
+            }
+            if (!eotShellOk)
+            {
+                orbKills = purePoisonKills = combinedOrbPoisonKills = false;
             }
             bool poisonKills = purePoisonKills || combinedOrbPoisonKills;
             bool foeDeathGuarded = deathGuarded[f] || (Options.CalcSteamEruption && foeSteamEruption[f] > 0);
@@ -3679,6 +3746,10 @@ public sealed partial class ObsEncoder
                             in replay, in onceDmg, chemXBonus, mementoMoriTargetRow, hp, intangible, tungstenRod, beatingRemCap, buffers, handCount, freeSlotsBase,
                             eotHitBuf[..nFoeEot], skipEnemyTurn,
                             out slipHpDmg, out slipRemAfter, out foeMaxHits, out postSlipPoisonNow, out capped);
+                        // The orb sim's evokes reach a Slippery foe too, a stack spent per hit (Dualcast on a Lightning: 1 + 8),
+                        // as the unguarded branch's calc6OrbComb maxima.
+                        if (Options.Calc6Truth && calc6OrbCombDmgPerFoe[f] > dmg) dmg = calc6OrbCombDmgPerFoe[f];
+                        if (Options.Calc6Truth && calc6OrbCombHpDmgPerFoe[f] > slipHpDmg) slipHpDmg = calc6OrbCombHpDmgPerFoe[f];
                         if (hardenedShellRem[f] != int.MaxValue)
                         {
                             dmg = Math.Min(dmg, eBlock + hardenedShellRem[f]);
@@ -3925,6 +3996,14 @@ public sealed partial class ObsEncoder
                 }
                 else if (ehp >= 0 && foeGuarded && !foeDeathGuarded)
                 {
+                    // (A foe guarded against the cards that the turn's end or its poison kills all the same: Skittish and
+                    // Hardened Shell guard against card attacks.)
+                    bool diesBeforeNowG = diesBeforeEnemyActsNow[f] || ((Options.CalcClassTruthMisc || Options.Calc4Truth || Options.Calc5Truth) && diesToOrbAtEnd[f]);
+                    if (diesBeforeNowG && Options.PublicInputsV2 && e < _calcFoePhaseFlags.Length)
+                    {
+                        phaseFlags |= PubFoePassiveFlag.DiesBeforeEnemyActsNow;
+                        _calcFoePhaseFlags[e] = phaseFlags;
+                    }
                     bool pureDoomKills = Options.CalcNecroRegentTruth && playerSide && !skipEnemyTurn && doom > 0 && !foeHeals[f] && ehp <= doom;
                     bool directJudgementKills = Options.CalcClassTruthMisc && hittable && judgementAffordableAlone && bestJudgementThresh > 0 && ehp <= bestJudgementThresh;
                     if (pureDoomKills || directJudgementKills)

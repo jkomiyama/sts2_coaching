@@ -3412,6 +3412,15 @@ public sealed partial class ObsEncoder
                 unlockTrueKill = true;
                 unlockTrueKillBeforeAct = dmgOrPoisonKnocksOut || doomLethalBeforeAct;
             }
+            // The Doom a guarded foe already has kills it at the end of its turn when the cards and the poison leave it no more
+            // HP than that (DoomPower deals no damage): the cards' HP past every modeled guard, Hardened Shell's rest and
+            // Skittish's block, effHpDmg. (The unguarded foes' Doom kill is ObsEncoder.Calc's.)
+            if (!unlockTrueKill && (hsPw != null || skittishActive || hasIntangible) && playerSide && !skipEnemyTurn
+                && existingDoom > 0 && !foeHeals && !wouldReviveOrPhase && !hasUnmodeledDmgGuard
+                && hpAfterPlayerAndPoison <= existingDoom && Hook.ShouldDie(_run, _cs, enemy, out _))
+            {
+                unlockTrueKill = true;
+            }
         }
 
         // Solver #6: PlowPower (CeremonialBeast) & ShriekPower (TerrorEel) Stun-Threshold Calc

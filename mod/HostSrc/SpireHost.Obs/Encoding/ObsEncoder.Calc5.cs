@@ -820,6 +820,13 @@ public sealed partial class ObsEncoder
         _mCards[0] = 0; _mSkills[0] = 0; _mBound[0] = 0; _mStorm[0] = 0; _mFiendFire[0] = 0; _mTheMoon[0] = 0; _mHandConsumed[0] = 0;
         Span<int> zeroExtra = stackalloc int[SchemaX1.CalcMaxItems];
         zeroExtra.Clear();
+        // What only the first attack gets (Vigor, Aim, Quietus, Lethality, Pen Nib, Gigantification) goes to every hit of one
+        // card's first play, its AttackCommand (VigorPower/AimPower/QuietusPower.commandToModify, LethalityPower's
+        // CurrentPlayIndex 0): each card of the subset that has some is tried as that card.
+        Span<int> onceStart = stackalloc int[Math.Max(1, nk)];
+        Span<int> onceLen = stackalloc int[Math.Max(1, nk)];
+        Span<int> onceAmt = stackalloc int[Math.Max(1, nk)];
+        Span<int> trialHits = stackalloc int[128];
 
         for (int m = 1; m < full; m++)
         {
@@ -865,14 +872,15 @@ public sealed partial class ObsEncoder
             int nh = 0;
             for (int i = 0; i < freeHitBufLen && nh < subHits.Length; i++) subHits[nh++] = freeHits[i];
 
-            int bestOnceBonus = 0;
+            int nOnce = 0;
             int replaySlotsLeft = replay.HasAny ? (replay.AnyDup + replay.AnyEcho + replay.AnyAxe + replay.AtkOneTwo + replay.SkillBurst + replay.WahChoKi) : 0;
             for (int k = 0; k < nk; k++)
             {
                 if ((m & (1 << k)) == 0) continue;
                 int ci = _paying[k];
                 int per = rawPer[ci];
-                if (rawPerOnceBonus[ci] > bestOnceBonus) bestOnceBonus = rawPerOnceBonus[ci];
+                int hitStart = nh;
+                int firstPlayHits = 0;
                 int extraRep = 0;
                 if (replaySlotsLeft > 0 && replay.AppliesTo(_kSkill[k], _kAttack[k], _kWahOrCho[k]) && !_kFiendFire[k] && !_calcCards[ci].IsFlakCannon && !_calcCards[ci].IsOstySacrifice)
                 {
@@ -884,18 +892,28 @@ public sealed partial class ObsEncoder
                     int xVal = (_kX[k] ? remE : remS) + chemXBonus;
                     if (_kHeavenlyDrill[k] && xVal >= _kHdThresh[k]) xVal *= 2;
                     int totHits = Math.Max(0, xVal) * (_kPlays[k] + extraRep);
+                    firstPlayHits = Math.Max(0, xVal);
                     for (int h = 0; h < totHits && nh < subHits.Length; h++) subHits[nh++] = per;
                 }
                 else if (_kFiendFire[k] && aimsAt[ci] && per > 0)
                 {
                     int ffHits = Math.Max(0, handCount - _mHandConsumed[m]);
+                    firstPlayHits = ffHits;
                     for (int h = 0; h < ffHits && nh < subHits.Length; h++) subHits[nh++] = per;
                 }
                 else if (cardHitCnt[ci] > 0 && per > 0)
                 {
                     int perPlayHits = _kPlays[k] > 0 ? cardHitCnt[ci] / _kPlays[k] : cardHitCnt[ci];
                     int totHits = cardHitCnt[ci] + extraRep * perPlayHits;
+                    firstPlayHits = perPlayHits;
                     for (int h = 0; h < totHits && nh < subHits.Length; h++) subHits[nh++] = per;
+                }
+                if (rawPerOnceBonus[ci] > 0 && nh > hitStart)
+                {
+                    onceStart[nOnce] = hitStart;
+                    onceLen[nOnce] = Math.Min(firstPlayHits, nh - hitStart);
+                    onceAmt[nOnce] = rawPerOnceBonus[ci];
+                    nOnce++;
                 }
                 if (shivCnt[ci] > 0 && shivRawPer[ci] > 0 && remCardCap > 0)
                 {
@@ -913,16 +931,6 @@ public sealed partial class ObsEncoder
                     for (int h = 0; h < useKt && nh < subHits.Length; h++) subHits[nh++] = ktPer[ci];
                 }
             }
-            if (bestOnceBonus > 0 && nh > 0)
-            {
-                // Apply one-shot bonus (PenNib/Vigor/etc.) to the largest card hit
-                int maxIdx = 0;
-                for (int i = 1; i < nh; i++)
-                {
-                    if (subHits[i] > subHits[maxIdx]) maxIdx = i;
-                }
-                subHits[maxIdx] += bestOnceBonus;
-            }
             for (int i = 0; i < eotHits.Length && nh < subHits.Length; i++)
             {
                 if (eotHits[i] > 0) subHits[nh++] = eotHits[i];
@@ -932,16 +940,24 @@ public sealed partial class ObsEncoder
             {
                 bestMaxHits = nh;
             }
-            SimulateSlipperyOptimal(subHits[..nh], eBlock, slipStacks, out int tot, out int hpD, out int slipR);
-            int poisD = !skipEnemyTurn ? CalcPostSlipperyPoisonDmg(enemy, slipR) : 0;
-            if (hpD + poisD > bestHp + bestPois
-                || (hpD + poisD == bestHp + bestPois && tot > bestTot)
-                || (hpD + poisD == bestHp + bestPois && tot == bestTot && slipR < bestRem))
+            for (int t = 0; t < Math.Max(1, nOnce); t++)
             {
-                bestTot = tot;
-                bestHp = hpD;
-                bestRem = slipR;
-                bestPois = poisD;
+                subHits[..nh].CopyTo(trialHits);
+                if (nOnce > 0)
+                {
+                    for (int h = onceStart[t]; h < onceStart[t] + onceLen[t]; h++) trialHits[h] += onceAmt[t];
+                }
+                SimulateSlipperyOptimal(trialHits[..nh], eBlock, slipStacks, out int tot, out int hpD, out int slipR);
+                int poisD = !skipEnemyTurn ? CalcPostSlipperyPoisonDmg(enemy, slipR) : 0;
+                if (hpD + poisD > bestHp + bestPois
+                    || (hpD + poisD == bestHp + bestPois && tot > bestTot)
+                    || (hpD + poisD == bestHp + bestPois && tot == bestTot && slipR < bestRem))
+                {
+                    bestTot = tot;
+                    bestHp = hpD;
+                    bestRem = slipR;
+                    bestPois = poisD;
+                }
             }
         }
 
@@ -1364,12 +1380,14 @@ public sealed partial class ObsEncoder
                     else
                     {
                         // Still respect single-hit caps (Intangible/Buffer/HardenedShell) via GetDamageResultsPreview for 1 hit
-                        int hardShell = enemy.GetPowerAmount<HardenedShellPower>();
+                        // (Hardened Shell caps what is left of it this turn: HardenedShellPower.ModifyHpLostBeforeOstyLate's
+                        // Amount less damageReceivedThisTurn, its DisplayAmount.)
+                        HardenedShellPower? hardShell = enemy.GetPower<HardenedShellPower>();
                         int buf = enemy.GetPowerAmount<BufferPower>();
                         bool eIntang = enemy.HasPower<IntangiblePower>();
                         int curB = eBlock;
                         int curBuf = buf;
-                        int curHs = hardShell > 0 ? hardShell : int.MaxValue;
+                        int curHs = hardShell != null ? Math.Max(0, hardShell.DisplayAmount) : int.MaxValue;
                         int bL = 0, hL = 0;
                         for (int h = 0; h < totalHits; h++)
                         {
@@ -1390,7 +1408,9 @@ public sealed partial class ObsEncoder
                         hpD = hL;
                     }
 
-                    bool kills = ehp >= 0 && hpD >= ehp && !IsFoeDeathOrUnmodeledGuarded(enemy) && Hook.ShouldDie(_run, _cs, enemy, out _);
+                    // (Skittish gains its block after the whole attack command, SkittishPower.AfterAttack: the X card's hits
+                    // land first.)
+                    bool kills = ehp >= 0 && hpD >= ehp && !IsFoeDeathOrUnmodeledGuarded(enemy, ignoreSkittish: true) && Hook.ShouldDie(_run, _cs, enemy, out _);
                     if (bestFoeRow < 0 || (kills && !canKillBest) || (kills == canKillBest && totD > bestTotalDmg))
                     {
                         bestFoeRow = cr;
@@ -1435,7 +1455,7 @@ public sealed partial class ObsEncoder
         }
     }
 
-    private bool IsFoeDeathOrUnmodeledGuarded(Creature enemy, bool allowAdaptable = false)
+    private bool IsFoeDeathOrUnmodeledGuarded(Creature enemy, bool allowAdaptable = false, bool ignoreSkittish = false)
     {
         IReadOnlyList<PowerModel> ep = enemy.Powers;
         for (int i = 0; i < ep.Count; i++)
@@ -1449,7 +1469,7 @@ public sealed partial class ObsEncoder
             {
                 return true;
             }
-            if (pw is SkittishPower sk && !sk.HasGainedBlockThisTurn)
+            if (pw is SkittishPower sk && !sk.HasGainedBlockThisTurn && !ignoreSkittish)
             {
                 return true;
             }
@@ -1579,13 +1599,18 @@ public sealed partial class ObsEncoder
         bool doThorns = (thorns > 0 || _calc5Reflect > 0 || _calc5FlameBarrier > 0) && nFoe > 0;
         Span<int> simHp = stackalloc int[doThorns ? nFoe : 0];
         Span<int> simBlk = stackalloc int[doThorns ? nFoe : 0];
+        Span<int> simSlip = stackalloc int[doThorns ? nFoe : 0];
+        Span<int> simShell = stackalloc int[doThorns ? nFoe : 0];
         Span<bool> simDead = stackalloc bool[doThorns ? nFoe : 0];
         if (doThorns)
         {
             for (int f = 0; f < nFoe; f++)
             {
                 simHp[f] = _calc5FoeHp[f];
-                simBlk[f] = _calc5FoeBlock[f];
+                // (As CalcSimLoss: the foe's block at the start of its turn, its Slippery and Hardened Shell.)
+                simBlk[f] = _thBlock[f];
+                simSlip[f] = _thSlip[f];
+                simShell[f] = _thShell[f];
                 simDead[f] = !foeDeadOverride.IsEmpty && foeDeadOverride[f];
             }
         }
@@ -1611,13 +1636,9 @@ public sealed partial class ObsEncoder
             if (sf >= 0 && !foeDeadOverride.IsEmpty && foeDeadOverride[sf]) continue;
             if (doThorns && sf >= 0 && simDead[sf]) continue;
 
-            if (doThorns && thorns > 0 && _calc5HitPowered[i] && sf >= 0 && _calc5FoeCanDie[sf] && !simDead[sf])
+            if (doThorns && thorns > 0 && _calc5HitPowered[i] && sf >= 0 && (_calc5FoeCanDie[sf] || _thCanDie[sf]) && !simDead[sf])
             {
-                int td = thorns;
-                int tb = Math.Min(simBlk[sf], td);
-                simBlk[sf] -= tb; td -= tb;
-                simHp[sf] -= td;
-                if (simHp[sf] <= 0)
+                if (ThornsStrike(sf, thorns, simHp, simBlk, simSlip, simShell))
                 {
                     simDead[sf] = true;
                     if (_calc5FoeExplosive[sf] > 0)
@@ -1628,15 +1649,13 @@ public sealed partial class ObsEncoder
             }
             int dmg = useOverride ? overrideHitDmg[i] : _calc5HitDmg[i];
             ApplyOne(dmg, _calc5HitPowered[i], _calc5HitUnblockable[i], out int blocked);
-            if (doThorns && _calc5HitPowered[i] && sf >= 0 && _calc5FoeCanDie[sf] && !simDead[sf])
+            if (doThorns && _calc5HitPowered[i] && sf >= 0 && (_calc5FoeCanDie[sf] || _thCanDie[sf]) && !simDead[sf] && totalLoss < playerHp)
             {
-                int back = (_calc5Reflect > 0 && blocked > 0 ? _calc5Reflect : 0) + _calc5FlameBarrier;
+                // (ReflectPower deals the damage it blocked, as CalcSimLoss.)
+                int back = (_calc5Reflect > 0 && blocked > 0 ? blocked : 0) + _calc5FlameBarrier;
                 if (back > 0)
                 {
-                    int tb = Math.Min(simBlk[sf], back);
-                    simBlk[sf] -= tb; back -= tb;
-                    simHp[sf] -= back;
-                    if (simHp[sf] <= 0)
+                    if (ThornsStrike(sf, back, simHp, simBlk, simSlip, simShell))
                     {
                         simDead[sf] = true;
                         if (_calc5FoeExplosive[sf] > 0)
@@ -1964,7 +1983,10 @@ public sealed partial class ObsEncoder
                     bool dk = canDie && hpL >= ehp;
                     bool prevKill = isSeatCalc && (_calc5FoeKillBeforeAct[f]
                         || (Options.Calc6Truth && foeIsAdaptable[f] && (_calc5FoeDiesOrb[f] || _calc5FoeDiesPoison[f])));
-                    bool enables = dk || (canDie && isSeatCalc && !prevKill && (hpL + _calc5FoeHpDmgReachable[f] + _calc5FoePostSlipPoison[f]) >= ehp);
+                    // (Hardened Shell takes no more HP this turn than it has left, the potion's and the cards' together; the
+                    // foe's turn has it whole again for the poison: HardenedShellPower.BeforeSideTurnStart.)
+                    bool enables = dk || (canDie && isSeatCalc && !prevKill
+                        && (Math.Min(hpL + _calc5FoeHpDmgReachable[f], _calc5FoeHardenedShell[f]) + _calc5FoePostSlipPoison[f]) >= ehp);
                     bool dkWinsCombat = false;
                     bool enablesWinsCombat = false;
                     if (Options.Calc6Truth && allReqCanEnd && reqTotalFoes > 0)
@@ -2082,7 +2104,10 @@ public sealed partial class ObsEncoder
                     bool dk = canDie && hpL >= ehp;
                     bool prevKill = isSeatCalc && (_calc5FoeKillBeforeAct[f]
                         || (Options.Calc6Truth && foeIsAdaptable[f] && (_calc5FoeDiesOrb[f] || _calc5FoeDiesPoison[f])));
-                    bool enables = dk || (canDie && isSeatCalc && !prevKill && (hpL + _calc5FoeHpDmgReachable[f] + _calc5FoePostSlipPoison[f]) >= ehp);
+                    // (Hardened Shell takes no more HP this turn than it has left, the potion's and the cards' together; the
+                    // foe's turn has it whole again for the poison: HardenedShellPower.BeforeSideTurnStart.)
+                    bool enables = dk || (canDie && isSeatCalc && !prevKill
+                        && (Math.Min(hpL + _calc5FoeHpDmgReachable[f], _calc5FoeHardenedShell[f]) + _calc5FoePostSlipPoison[f]) >= ehp);
                     bool stopsEnd = Options.Calc6Truth && foeStopsCombatEnd[f];
                     if (dk)
                     {
