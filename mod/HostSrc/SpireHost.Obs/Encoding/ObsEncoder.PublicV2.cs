@@ -55,6 +55,13 @@ public sealed partial class ObsEncoder
     // =====================================================================================================
 
     /// <summary>
+    /// A relic Toy Box melted acts no more: CombatState's hook listeners leave it out (IsMelted), and it is Disabled
+    /// (Player.MeltRelicInternal). Only the game's lookups by its type still find it (Player.GetRelic: Weak's Paper Krane,
+    /// Vulnerable's Paper Phrog), so the calcs that ask for those keep it.
+    /// </summary>
+    private bool Melted(RelicModel relic) => Options.Calc5Truth && relic.IsMelted;
+
+    /// <summary>
     /// Derived public trigger-armed status for the 7 (+ Fake) relics whose "already triggered this turn / combat"
     /// state is publicly observable by a human player. Never mutates RelicC.Status.
     /// </summary>
@@ -746,7 +753,9 @@ public sealed partial class ObsEncoder
         bool playerSide = _cs.CurrentSide == CombatSide.Player;
         int handCount = pcs.Hand.Cards.Count;
         int turnNum = pcs.TurnNumber;
-        int blockForParry = player.Creature.Block + (Options.Calc ? _lastTurnEndBlock : 0);
+        // The hand's turn-end damage (Burn, Wither) comes before Parrying Shield looks at the block: CombatManager runs the
+        // cards' OnTurnEndInHand before Hook.AfterSideTurnEnd. The calc's own check takes it off too (handTurnEndDmg).
+        int blockForParry = player.Creature.Block + (Options.Calc ? _lastTurnEndBlock - (Options.Calc5Truth ? _lastHandTurnEndDmg : 0) : 0);
 
         int endTurnAoe = 0;
         int nextTurnAoe = 0;
@@ -760,6 +769,10 @@ public sealed partial class ObsEncoder
         for (int i = 0; i < relics.Count; i++)
         {
             RelicModel rel = relics[i];
+            if (Melted(rel))
+            {
+                continue;
+            }
             if (rel is StoneCalendar sc)
             {
                 if (playerSide && turnNum == sc.DynamicVars["DamageTurn"].IntValue)
@@ -905,6 +918,25 @@ public sealed partial class ObsEncoder
                 if (nNextHits > 0)
                 {
                     SimulateSlipperyFixedOrder(nextHits[..nNextHits], Math.Max(0, eblk), foeSlip, out nextDmg, out _, out _);
+                }
+            }
+            // An Intangible foe takes 1 of each hit (IntangiblePower.ModifyDamageCap); the foes' turn's end takes 1 Intangible
+            // off, so the next turn's start finds it only where 2 or more are left, or where no foes' turn comes between
+            // (IntangiblePower.AfterSideTurnEnd; the training engine's PUB_FOE_PASSIVE).
+            int foeIntangible = Options.Calc5Truth && hittable && enemy != null ? enemy.GetPowerAmount<IntangiblePower>() : 0;
+            if (foeIntangible > 0)
+            {
+                int CountHits(ReadOnlySpan<int> hits)
+                {
+                    int n = 0;
+                    for (int hi = 0; hi < hits.Length; hi++) if (hits[hi] > 0) n++;
+                    return n;
+                }
+                endDmg = CountHits(endHits[..nEndHits]);
+                bool noFoeTurn = !playerSide || player.Creature.GetPowerAmount<ExtraTurnPower>() > 0;
+                if (noFoeTurn || foeIntangible > 1)
+                {
+                    nextDmg = CountHits(nextHits[..nNextHits]);
                 }
             }
 

@@ -210,6 +210,11 @@ public sealed partial class ObsEncoder
             {
                 continue;
             }
+            // (A relic Toy Box melted hears no hooks: see Melted.)
+            if (Options.Calc5Truth && (_w.Get(T.Relics, i, RelicC.Flags) & RelicFlag.Melted) != 0)
+            {
+                continue;
+            }
             int slot = _w.Get(T.Relics, i, RelicC.Pos);
             if (slot < 0 || slot >= pRelics.Count)
             {
@@ -1866,13 +1871,8 @@ public sealed partial class ObsEncoder
         }
         if (bestBlk > 0)
         {
+            // (Orichalcum's block goes with the cards': SimCalc5Loss.)
             int newEot = baseEndBlock;
-            if (curBlock == 0 && baseBlockReach == 0 && (_calc5Orichalcum || _calc5FakeOrichalcum))
-            {
-                int oriLoss = (_calc5Orichalcum ? _cOrichalcumBlock : 0) + (_calc5FakeOrichalcum ? _cFakeOrichalcumBlock : 0);
-                if (_calc5ShadowmeldAmt > 0) oriLoss = ApplyShadowmeld(oriLoss, _calc5ShadowmeldAmt);
-                newEot = Math.Max(0, newEot - oriLoss);
-            }
             int lossBlk = SimCalc5Loss(baseMidTurnBlock + bestBlk, newEot, _calc5Intangible, _calc5Buffers, _calc5OstyHp, _calc5Thorns,
                 _calc5SkipEnemyTurn, default, default, 0, default);
             if (lossBlk < hpLossMinWithPot) hpLossMinWithPot = lossBlk;

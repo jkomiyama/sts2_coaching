@@ -381,8 +381,8 @@ public sealed partial class ObsEncoder
         int flags = 0;
         if (nextEliteDetId > 0) flags |= Calc6r6RunFlag.NextEliteDeterministic;
         if (cardRarityMasked) flags |= Calc6r6RunFlag.CardRarityMasked;
-        if (player.GetRelic<WhiteBeastStatue>() != null) flags |= Calc6r6RunFlag.HasWhiteBeastStatue;
-        if (player.GetRelic<Sozu>() != null) flags |= Calc6r6RunFlag.HasSozu;
+        if (player.GetRelic<WhiteBeastStatue>() is { } statue && !Melted(statue)) flags |= Calc6r6RunFlag.HasWhiteBeastStatue;
+        if (player.GetRelic<Sozu>() is { } sozu && !Melted(sozu)) flags |= Calc6r6RunFlag.HasSozu;
         if (_run.AscensionLevel >= 7) flags |= Calc6r6RunFlag.ScarcityActive;
 
         bool hasTender = _inCombat && (_calc6r6HasCalcData ? _calc6r6HasTender : FindPowerFast<TenderPower>(player.Creature) != null);

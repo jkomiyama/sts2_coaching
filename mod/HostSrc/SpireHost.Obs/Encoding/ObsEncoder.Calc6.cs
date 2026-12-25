@@ -248,7 +248,7 @@ public sealed partial class ObsEncoder
         };
     }
 
-    private static int InitOrbSimQueue(
+    private int InitOrbSimQueue(
         Player player, PlayerCombatState pcs, Span<OrbSimSlot> q,
         out int qCap, out int focus, out int infusedBonus, out int thunderAmt, out bool goldCables, out int consumingShadowAmt, out int loopAmt)
     {
@@ -274,6 +274,10 @@ public sealed partial class ObsEncoder
         IReadOnlyList<RelicModel> rels = player.Relics;
         for (int i = 0; i < rels.Count; i++)
         {
+            if (Melted(rels[i]))
+            {
+                continue;
+            }
             if (rels[i] is InfusedCore ic)
             {
                 infusedBonus += Math.Max(0, ic.DynamicVars["ExtraDamage"].IntValue);
@@ -1535,6 +1539,9 @@ public sealed partial class ObsEncoder
             int taintedPlays = 0;
             bool usedAtk = false;
             int cardDirectBlk = 0;
+            // (The one-card doublings, Unmovable's, Vambrace's and Pael's Legion's, go to the first card that gains block:
+            // the best card's share of them once, as CalcBest's slot 0.)
+            int seqOnceBonus = 0;
             int frostEvkBlk = 0;
             int plasmaEng = 0;
             int energySpent = 0;
@@ -1611,6 +1618,7 @@ public sealed partial class ObsEncoder
                 if (cc.IsSkill) skillPlays += effReplay;
                 if (cc.IsTainted) taintedPlays += effReplay;
                 cardDirectBlk += cc.Block + cc.BlockSingle * extraRep;
+                if (Options.Calc5Truth && cc.OnceBlkSlot0Bonus > seqOnceBonus) seqOnceBonus = cc.OnceBlkSlot0Bonus;
 
                 int plasmaBefore = plasmaEng;
                 SimOrbCardEffect(cc.Model!, effReplay, xVal, nHittable, zeroBaseSlots,
@@ -2114,6 +2122,7 @@ public sealed partial class ObsEncoder
 
             // Combine remaining energy/cards/waivers/replays with non-orb hand block cards (greedy, properly decrementing waivers!)
             int extraNonOrbBlk = 0;
+            int onceBonus = seqOnceBonus;
             int extraCards = 0;
             int extraPlays = 0;
             int extraSkillPlays = 0;
@@ -2132,7 +2141,7 @@ public sealed partial class ObsEncoder
 
             if (evalEveryNonOrbPrefix)
             {
-                EvalOrbBlockState(0, 0, totalPlays, skillPlays, taintedPlays, 0, 0, usedAtk,
+                EvalOrbBlockState(onceBonus, 0, totalPlays, skillPlays, taintedPlays, 0, 0, usedAtk,
                     witherHitsBuf, dynHitOverride, witherCardsLeft, vitalSparkSources, foeEnrage,
                     foeDeadByOrb, midTurnExpHits[..nMidExp], eotExpHits[..nEotExp], crabStrPerFoe,
                     foeHpSpan, foeBlockSpan, foeCanDie, foeExplosive);
@@ -2185,6 +2194,7 @@ public sealed partial class ObsEncoder
                 int pcPlays = pc.ReplayMult + extraNonOrbRep;
 
                 extraNonOrbBlk += pc.Block + pc.BlockSingle * extraNonOrbRep;
+                if (Options.Calc5Truth && pc.OnceBlkSlot0Bonus > onceBonus) onceBonus = pc.OnceBlkSlot0Bonus;
                 extraCards++;
                 extraPlays += pcPlays;
                 if (pc.IsSkill) extraSkillPlays += pcPlays;
@@ -2198,7 +2208,7 @@ public sealed partial class ObsEncoder
 
                 if (evalEveryNonOrbPrefix)
                 {
-                    EvalOrbBlockState(extraNonOrbBlk, extraCards, totalPlays + extraPlays, skillPlays + extraSkillPlays, taintedPlays + extraTaintedPlays,
+                    EvalOrbBlockState(extraNonOrbBlk + onceBonus, extraCards, totalPlays + extraPlays, skillPlays + extraSkillPlays, taintedPlays + extraTaintedPlays,
                         bwPlays, bwDmg, usedAtk || extraAtk,
                         witherHitsBuf, dynHitOverride, witherCardsLeft, vitalSparkSources, foeEnrage,
                         foeDeadByOrb, midTurnExpHits[..nMidExp], eotExpHits[..nEotExp], crabStrPerFoe,
@@ -2208,7 +2218,7 @@ public sealed partial class ObsEncoder
 
             if (!evalEveryNonOrbPrefix)
             {
-                EvalOrbBlockState(extraNonOrbBlk, extraCards, totalPlays + extraPlays, skillPlays + extraSkillPlays, taintedPlays + extraTaintedPlays,
+                EvalOrbBlockState(extraNonOrbBlk + onceBonus, extraCards, totalPlays + extraPlays, skillPlays + extraSkillPlays, taintedPlays + extraTaintedPlays,
                     bwPlays, bwDmg, usedAtk || extraAtk,
                     witherHitsBuf, dynHitOverride, witherCardsLeft, vitalSparkSources, foeEnrage,
                     foeDeadByOrb, midTurnExpHits[..nMidExp], eotExpHits[..nEotExp], crabStrPerFoe,
@@ -3296,7 +3306,16 @@ public sealed partial class ObsEncoder
             }
             else
             {
-                hits = Math.Max(1, cc.Hits) * cc.ReplayMult;
+                int cardHits = Math.Max(1, cc.Hits);
+                // (Dismantle hits twice only a Vulnerable foe, as the turn's calc counts it: Dismantle.OnPlay.)
+                if (Options.CalcClassTruthMisc && cc.Model is Dismantle && !enemy.HasPower<VulnerablePower>())
+                {
+                    cardHits = cc.Model.CombatState != null && cc.Model.Owner != null
+                        ? Math.Max(0, (int)Hook.ModifyAttackHitCount(cc.Model.CombatState,
+                            MegaCrit.Sts2.Core.Commands.DamageCmd.Attack(0m).FromCard(cc.Model, null), 1))
+                        : 1;
+                }
+                hits = cardHits * cc.ReplayMult;
             }
             int tot = per * hits;
             if (tot > best) best = tot;

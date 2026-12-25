@@ -1351,6 +1351,12 @@ public sealed partial class ObsEncoder
         {
             throw new InvalidOperationException($"calc: player has {nPlating} PLATING / {nConstrict} CONSTRICT power rows");
         }
+        // Pael's Eye gives the extra turn as well while no card has been played this turn (PaelsEye.ShouldTakeExtraTurnEarly):
+        // Hook.ShouldTakeExtraTurn asks every listener, as CombatManager does when the player's turn ends.
+        if (Options.CalcClassTruthMisc && Options.Calc5Truth && !hasExtraTurn && _cs != null && Hook.ShouldTakeExtraTurn(_cs, player, out _))
+        {
+            hasExtraTurn = true;
+        }
         if (Options.CalcNecroRegentTruth && playerDoom > 0)
         {
             for (int hi = 0; hi < nEarlyPowerHits; hi++)
@@ -1443,6 +1449,11 @@ public sealed partial class ObsEncoder
         for (int i = 0; i < nRel; i++)
         {
             if (_w.Get(T.Relics, i, RelicC.Seat) != s || _w.Get(T.Relics, i, RelicC.Zone) != ItemZone.Owned)
+            {
+                continue;
+            }
+            // (A relic Toy Box melted hears no hooks: see Melted.)
+            if (Options.Calc5Truth && (_w.Get(T.Relics, i, RelicC.Flags) & RelicFlag.Melted) != 0)
             {
                 continue;
             }
@@ -1631,6 +1642,10 @@ public sealed partial class ObsEncoder
             for (int ri = 0; ri < pRelics.Count; ri++)
             {
                 RelicModel rel = pRelics[ri];
+                if (Melted(rel))
+                {
+                    continue;
+                }
                 if (rel is StoneCalendar sc && turnNum == sc.DynamicVars["DamageTurn"].IntValue)
                 {
                     int d = Math.Max(0, sc.DynamicVars.Damage.IntValue);
@@ -2373,6 +2388,18 @@ public sealed partial class ObsEncoder
                 }
                 c.HasHits = true;
             }
+            else if (!c.HasHits && Options.CalcClassTruthMisc && card is MadScience ms && ms.Type == CardType.Attack
+                     && ms.TinkerTimeRider == MegaCrit.Sts2.Core.Models.Events.TinkerTime.RiderEffect.Violence)
+            {
+                // MadScience.ExecuteAttack: the Violence rider hits ViolenceHits times (WithHitCount, through
+                // Hook.ModifyAttackHitCount); its VARS print ViolenceHits whatever the rider.
+                h = ms.DynamicVars["ViolenceHits"].IntValue;
+                if (card.CombatState != null && card.Owner != null)
+                {
+                    h = (int)Hook.ModifyAttackHitCount(card.CombatState, DamageCmd.Attack(0m).FromCard(card, null), h);
+                }
+                c.HasHits = true;
+            }
             if (Options.CalcClassTruthMisc && card is Spite && !lostHpThisTurn)
             {
                 h = card.CombatState != null && card.Owner != null
@@ -2382,8 +2409,11 @@ public sealed partial class ObsEncoder
             }
             c.Hits = c.HasHits ? Math.Max(h, 0) : 1;
             c.DmgAllowEnchant = false;
+            // (MadScience.OnPlay deals its Damage only when Tinker Time made it an Attack; its VARS print the Damage of
+            // every type.)
             bool ownDmgBlocked = (ostyMissing && (c.IsOstyAttack || card is Sacrifice))
-                || (Options.CalcClassTruthMisc && card is PactsEnd && exhaustCount < card.DynamicVars.Cards.IntValue);
+                || (Options.CalcClassTruthMisc && card is PactsEnd && exhaustCount < card.DynamicVars.Cards.IntValue)
+                || (Options.CalcClassTruthMisc && card is MadScience && card.Type != CardType.Attack);
             int du;
             if (ownDmgBlocked)
             {
@@ -2535,6 +2565,8 @@ public sealed partial class ObsEncoder
             }
         }
         int endBlock = 0;
+        // (endBlock without Orichalcum's: the block the cards give takes it away, Orichalcum.BeforeSideTurnEnd.)
+        int endBlockNoOri = 0;
         int csFrostEff = Options.CalcBlockAndLethalGuards && shadowmeldAmt > 0 && consumingShadowOrder >= 0 && consumingShadowOrder < shadowmeldOrder
             ? ApplyShadowmeld(csFrostBlock, shadowmeldAmt)
             : csFrostBlock;
@@ -2560,13 +2592,16 @@ public sealed partial class ObsEncoder
                 + (rippleBasin && attacksPlayedTurn == 0 ? _cRippleBasinBlock : 0);
             endBlock = (Options.CalcBlockAndLethalGuards && shadowmeldAmt > 0 ? ApplyShadowmeld(rawEndBlock, shadowmeldAmt) : rawEndBlock)
                 + csFrostEff;
+            int rawEndNoOri = rawEndBlock - (orichalcum && block == 0 ? _cOrichalcumBlock : 0) - (fakeOrichalcum && block == 0 ? _cFakeOrichalcumBlock : 0);
+            endBlockNoOri = (Options.CalcBlockAndLethalGuards && shadowmeldAmt > 0 ? ApplyShadowmeld(rawEndNoOri, shadowmeldAmt) : rawEndNoOri)
+                + csFrostEff;
             // ParryingShield.AfterSideTurnEnd: with at least its Block left after the turn's end (the end block, less the
             // hand's turn-end damage), it deals its Damage to a random enemy; the only hittable one takes it, as an orb's.
             if (Options.Calc5Truth && nHittable == 1)
             {
                 foreach (RelicModel rel in player.Relics)
                 {
-                    if (rel is ParryingShield ps && block + endBlock - handTurnEndDmg >= ps.DynamicVars.Block.IntValue)
+                    if (rel is ParryingShield ps && !Melted(ps) && block + endBlock - handTurnEndDmg >= ps.DynamicVars.Block.IntValue)
                     {
                         int pd = Math.Max(0, ps.DynamicVars.Damage.IntValue);
                         if (pd > 0)
@@ -2676,13 +2711,27 @@ public sealed partial class ObsEncoder
             // runs BEFORE ExecuteEnemyTurn -> AdaptablePower.AfterDeath -> TriggerDeadState (RESPAWN_MOVE), 100% cancelling
             // its pending attack intent for this turn!
             bool allowAdaptableKnockout = Options.Calc6Truth && foeAdaptable[f] && !nonDeathDmgGuarded[f];
-            bool foeNotEotGuarded = !eotGuarded || (allowAdaptableKnockout && foeSlippery[f] == 0);
+            // A Decimillipede segment that dies with another one alive acts no more this turn either: ReattachPower.AfterDeath
+            // puts it in its dead state, and the training engine leaves out its attack.
+            // An Illusion (Parafright) that dies acts no more this turn: IllusionPower.AfterDeath sets its revive move at once
+            // (SetMoveImmediate). Its own power is one of nonDeathDmgGuarded's, so the other guards are asked for here.
+            bool allowIllusionKnockout = Options.Calc6Truth && enTh != null && FindPowerFast<IllusionPower>(enTh) != null
+                && FindPowerFast<BufferPower>(enTh) == null && FindPowerFast<IntangiblePower>(enTh) == null
+                && FindPowerFast<HardToKillPower>(enTh) == null && FindPowerFast<CurlUpPower>(enTh) == null
+                && !(FindPowerFast<SkittishPower>(enTh) is { } skIll && !skIll.HasGainedBlockThisTurn);
+            bool allowKnockout = allowAdaptableKnockout || allowIllusionKnockout
+                || (Options.Calc6Truth && foeReattach[f] && reattachAliveCount >= 2 && !nonDeathDmgGuarded[f]);
+            bool foeNotEotGuarded = !eotGuarded || (allowKnockout && foeSlippery[f] == 0);
+            // The poison of the foe's turn ticks before it acts, each tick through Hard to Kill and Intangible already (the
+            // poison's preview, PoisonNextTurn): neither keeps the foe from dying to it, nor Curl Up, which answers card attacks
+            // only (CurlUpPower.AfterDamageReceived); Buffer takes a tick, and a foe that comes back stays out unless knocked out.
+            bool foePoisonFree = enTh != null && (!deathGuarded[f] || allowKnockout) && FindPowerFast<BufferPower>(enTh) == null;
             bool orbKills;
             bool purePoisonKills;
             bool combinedOrbPoisonKills;
             if (Options.Calc5Truth && foeSlippery[f] > 0)
             {
-                bool nonSlipFree = !eotNonSlipGuarded || allowAdaptableKnockout;
+                bool nonSlipFree = !eotNonSlipGuarded || allowKnockout;
                 int eiSlip = e - allyCount;
                 Creature? enemySlip = eiSlip >= 0 && eiSlip < _cs._enemies.Count ? _cs._enemies[eiSlip] : null;
                 int eotHpDmg = 0;
@@ -2715,7 +2764,7 @@ public sealed partial class ObsEncoder
                 orbKills = playerSide && (Options.UseThornsTruncCalc || Options.CalcSteamEruption || Options.CalcClassTruthMisc || Options.Calc4Truth) && orbEndFoe > 0
                     && _w.Get(T.Creatures, e, CreatureC.Hittable) == 1 && ehp >= 0 && foeNotEotGuarded
                     && orbEndFoe >= ehp + Math.Max(0, eblk);
-                purePoisonKills = playerSide && !skipEnemyTurn && (Options.PublicInputsV2 || Options.CalcSteamEruption) && ehp >= 0 && foeNotEotGuarded && poison >= ehp;
+                purePoisonKills = playerSide && !skipEnemyTurn && (Options.PublicInputsV2 || Options.CalcSteamEruption) && ehp >= 0 && foePoisonFree && poison >= ehp;
                 combinedOrbPoisonKills = (Options.CalcClassTruthMisc || Options.Calc4Truth) && playerSide && !skipEnemyTurn && !orbKills && !purePoisonKills
                     && orbEndFoe > 0 && poison > 0 && _w.Get(T.Creatures, e, CreatureC.Hittable) == 1 && ehp >= 0 && foeNotEotGuarded
                     && (ehp - Math.Max(0, orbEndFoe - Math.Max(0, eblk))) <= poison;
@@ -3393,7 +3442,8 @@ public sealed partial class ObsEncoder
                         ref blockReachable, ref lossMin);
                 }
             }
-            int aBestCalc6 = Math.Max(aNow, block + endBlock + blockReachable);
+            // (The best block's cards take Orichalcum's block away, as in the turn's own least loss: SolveBlockBudget.)
+            int aBestCalc6 = Math.Max(aNow, block + (Options.Calc5Truth && blockReachable > 0 ? endBlockNoOri : endBlock) + blockReachable);
             SolveCalc6Surrounded(
                 player, playerSide, nCand, nFoe, nHits,
                 energy, stars, arrows, in limits,
@@ -3564,6 +3614,7 @@ public sealed partial class ObsEncoder
         if (_d != null && s == (_d.ActingSeat >= 0 ? _d.ActingSeat : 0))
         {
             _lastTurnEndBlock = endBlock;
+            _lastHandTurnEndDmg = handTurnEndDmg;
         }
         tr[TurnC.EndDmg] = endDmg;
         tr[TurnC.EndLoss] = endLoss;
@@ -3698,7 +3749,7 @@ public sealed partial class ObsEncoder
             IReadOnlyList<RelicModel> pRelsTs = player.Relics;
             for (int rti = 0; rti < pRelsTs.Count; rti++)
             {
-                if (pRelsTs[rti].Id.Entry == "THUMBSCREW") tsCnt++;
+                if (pRelsTs[rti].Id.Entry == "THUMBSCREW" && !Melted(pRelsTs[rti])) tsCnt++;
             }
             _calc5ThumbscrewCount = tsCnt;
         }

@@ -674,10 +674,17 @@ internal sealed partial class HookCache
         }
         decimal num = default(decimal);
         int num2 = Math.Min(poison.Amount, poison.TriggerCount);
+        // (The game's preview takes each tick through the HP-loss hooks too, CreatureCmd.GetDamageResultsPreview: Hard to Kill
+        // caps it, HardToKillPower.ModifyHpLostBeforeOstyLate.)
+        int hard = poison.Owner.GetPower<HardToKillPower>()?.Amount ?? 0;
         for (int i = 0; i < num2; i++)
         {
             decimal damage = poison.Amount - i;
             damage = ModifyDamage(poison.Owner.CombatState.RunState, poison.Owner.CombatState, poison.Owner, null, damage, ValueProp.Unblockable | ValueProp.Unpowered, null, null, ModifyDamageHookType.All, CardPreviewMode.None);
+            if (hard > 0 && damage > hard)
+            {
+                damage = hard;
+            }
             num += damage;
         }
         return (int)num;

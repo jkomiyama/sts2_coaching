@@ -176,6 +176,7 @@ public sealed partial class ObsEncoder
         Array.Fill(_drawRangeEnd, 0);
         _optRefKind = -1;
         _lastTurnEndBlock = 0;
+        _lastHandTurnEndDmg = 0;
         _calcFoePhaseFlagsValid = false;
         Array.Clear(_calcFoePhaseFlags);
         _calcFoeGuardedValid = false;
@@ -191,6 +192,8 @@ public sealed partial class ObsEncoder
     }
 
     private int _lastTurnEndBlock;
+    /// <summary>The damage the hand's turn-end cards (Burn, Wither) deal the acting seat, from the calc (Calc.cs handTurnEndDmg).</summary>
+    private int _lastHandTurnEndDmg;
     private readonly int[] _calcFoePhaseFlags = new int[SchemaV1.MaxRows[T.Creatures]];
     private bool _calcFoePhaseFlagsValid;
     private readonly bool[] _calcFoeGuarded = new bool[SchemaV1.MaxRows[T.Creatures]];

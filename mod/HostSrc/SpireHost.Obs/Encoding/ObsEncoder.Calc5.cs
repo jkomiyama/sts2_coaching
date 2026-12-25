@@ -1081,7 +1081,7 @@ public sealed partial class ObsEncoder
         int curBlock = _calc5HasCombat ? _calc5Block : Math.Max(0, pCre.Block);
         int maxHandBlock = _calc5HasCombat ? (_calc5Block + _calc5BlockReachable) : curBlock;
         bool intangible = _calc5HasCombat ? _calc5Intangible : pCre.HasPower<IntangiblePower>();
-        bool tungstenRod = _calc5HasCombat ? _calc5TungstenRod : player.GetRelic<TungstenRod>() != null;
+        bool tungstenRod = _calc5HasCombat ? _calc5TungstenRod : player.GetRelic<TungstenRod>() is { } rod && !Melted(rod);
         int buffers = _calc5HasCombat ? _calc5Buffers : pCre.GetPowerAmount<BufferPower>();
         int beatingRemCap = _calc5HasCombat ? _calc5BeatingRemCap : int.MaxValue;
         bool skipEnemyTurn = _calc5HasCombat && _calc5SkipEnemyTurn;
@@ -1304,7 +1304,7 @@ public sealed partial class ObsEncoder
             IReadOnlyList<RelicModel> rels = player.Relics;
             for (int ri = 0; ri < rels.Count; ri++)
             {
-                if (rels[ri] is ChemicalX cx)
+                if (rels[ri] is ChemicalX cx && !Melted(cx))
                 {
                     chemXBonus += Math.Max(0, cx.DynamicVars["Increase"].IntValue);
                 }
@@ -1591,6 +1591,15 @@ public sealed partial class ObsEncoder
             }
             int room = Math.Max(0, victor.Creature.MaxHp - playerHp + totalLoss);
             return Math.Max(0, totalLoss - Math.Min(heal, room));
+        }
+        // Orichalcum gives its block only to a player with none at the turn's end (Orichalcum.BeforeTurnEnd): the end block
+        // has it where the player has none now, and any block the turn gains, the cards' or the potion's, takes it off again
+        // (the training engine's loss with block gained; CalcSimLoss's `block + rawBlkGain == 0`).
+        if ((_calc5Orichalcum || _calc5FakeOrichalcum) && _calc5Block == 0 && midTurnBlock > 0)
+        {
+            int oriLoss = (_calc5Orichalcum ? _cOrichalcumBlock : 0) + (_calc5FakeOrichalcum ? _cFakeOrichalcumBlock : 0);
+            if (_calc5ShadowmeldAmt > 0) oriLoss = ApplyShadowmeld(oriLoss, _calc5ShadowmeldAmt);
+            eotBlock = Math.Max(0, eotBlock - oriLoss);
         }
         // Now add end-of-turn block before EOT & enemy hits
         curBlock += Math.Max(0, eotBlock);
@@ -1938,6 +1947,10 @@ public sealed partial class ObsEncoder
                 IReadOnlyList<RelicModel> rels = player.Relics;
                 for (int ri = 0; ri < rels.Count; ri++)
                 {
+                    if (Melted(rels[ri]))
+                    {
+                        continue;
+                    }
                     if (rels[ri] is ReptileTrinket rt)
                     {
                         strGain += Math.Max(0, rt.DynamicVars.Strength.IntValue);
@@ -2193,14 +2206,8 @@ public sealed partial class ObsEncoder
                 if (isSeatCalc && blockGain > 0)
                 {
                     int newMid = baseMidTurnBlock + addBlockNow;
+                    // (Orichalcum's block goes with the potion's: SimCalc5Loss.)
                     int newEot = baseEndBlock + addEotBlock;
-                    // Check if Orichalcum was previously active at block==0 and now deactivated
-                    if (addBlockNow > 0 && curBlock == 0 && baseBlockReach == 0 && (_calc5Orichalcum || _calc5FakeOrichalcum))
-                    {
-                        int oriLoss = (_calc5Orichalcum ? _cOrichalcumBlock : 0) + (_calc5FakeOrichalcum ? _cFakeOrichalcumBlock : 0);
-                        if (_calc5ShadowmeldAmt > 0) oriLoss = ApplyShadowmeld(oriLoss, _calc5ShadowmeldAmt);
-                        newEot = Math.Max(0, newEot - oriLoss);
-                    }
                     hpLossMinWithPot = SimCalc5Loss(newMid, newEot, _calc5Intangible, _calc5Buffers, _calc5OstyHp, _calc5Thorns,
                         _calc5SkipEnemyTurn, default, default, 0, default);
                 }
@@ -2817,7 +2824,7 @@ public sealed partial class ObsEncoder
             {
                 if (pot is EntropicBrew)
                 {
-                    bool hasSozu = player.GetRelic<Sozu>() != null;
+                    bool hasSozu = player.GetRelic<Sozu>() is { } sozu && !Melted(sozu);
                     auxAmt = hasSozu ? 0 : Math.Max(0, player.PotionSlots.Count - Math.Max(0, heldCountBySeat[seat] - 1));
                 }
                 else if (pot is BottledSong)
