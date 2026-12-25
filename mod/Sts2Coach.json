@@ -3,7 +3,7 @@
   "name": "AI Coach",
   "author": "jkomiyama",
   "description": "Shows what the AI would do at every decision, and compares it with your moves. You play; the coach never clicks.",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "has_pck": false,
   "has_dll": true,
   "dependencies": [],
