@@ -2616,6 +2616,7 @@ public sealed partial class ObsEncoder
             bool usedAtk = false;
             int sumBlk = 0;
             int sumOsty = 0;
+            int onceBonus = 0;
             int dirgePer = 0;
             int freeBoth = limits.FreeAnyBoth;
             int freeEng = limits.FreeAnyEng;
@@ -2661,6 +2662,8 @@ public sealed partial class ObsEncoder
                     curS += cStar;
                 }
                 sumBlk += itemBlk[k];
+                if (itemBlk[k] > 0 && Options.Calc5Truth)
+                    onceBonus = Math.Max(onceBonus, cc.OnceBlkSlot0Bonus);
                 sumOsty += itemSum[k];
                 if (cUsed > limits.MaxCards || skUsed > limits.MaxSkills || bUsed > limits.MaxBound
                     || curA > arrows || xCnt > 1 || curE > energy || curS > stars)
@@ -2670,6 +2673,7 @@ public sealed partial class ObsEncoder
                 }
             }
             if (!ok) continue;
+            sumBlk += onceBonus;
             if (xCnt == 1)
             {
                 int remE = (energy - curE) + chemXBonus;
@@ -3364,7 +3368,8 @@ public sealed partial class ObsEncoder
         // Effective HP damage reachable on player turn respecting ALL modeled damage guards:
         int effHpDmg = 0;
         int effPoison = skipEnemyTurn ? 0 : (foeSlipperyAmt > 0 ? postSlipPoison : rawPoison);
-        if (hasIntangible && effPoison > 1) effPoison = 1;
+        // PoisonNextTurn and postSlipPoison already cap each tick at one for
+        // Intangible. Accelerant can trigger more than one tick.
         if (hsPw != null && effPoison > hsPw.Amount) effPoison = Math.Max(0, hsPw.Amount);
 
         int dmgToKnockoutGap = -1;

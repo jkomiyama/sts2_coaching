@@ -1675,7 +1675,9 @@ public sealed partial class ObsEncoder
         {
             // ConsumingShadowPower.AfterSideTurnEnd evokes the last min(amount, count) orbs AFTER BeforeTurnEnd passives.
             int toEvoke = Math.Min(consumingShadowAmt, nSeatOrbs);
-            bool detDark = nHittable == 1 || lightningPassive == 0;
+            // With one Dark evoke, a random Lightning passive may still leave a guaranteed
+            // target. Compare its current HP with every rival's lowest possible HP below.
+            bool detDark = nHittable == 1 || lightningPassive == 0 || toEvoke == 1;
             Span<int> simFoeHp = stackalloc int[nFoe];
             Span<int> simFoeBlk = stackalloc int[nFoe];
             Span<bool> simFoeHit = stackalloc bool[nFoe];
@@ -1803,6 +1805,23 @@ public sealed partial class ObsEncoder
                                 bestHp = simFoeHp[f];
                                 bestF = f;
                             }
+                        }
+                        if (bestF >= 0 && lightningPassive > 0)
+                        {
+                            for (int f = 0; f < nFoe; f++)
+                            {
+                                // Guards can only raise this lower bound. Equal HP keeps the first foe.
+                                int lowest = simFoeHp[f] - Math.Max(0, lightningPassive - simFoeBlk[f]);
+                                if (f != bestF && simFoeHit[f] && (lowest < bestHp || (lowest == bestHp && f < bestF)))
+                                {
+                                    bestF = -1;
+                                    break;
+                                }
+                            }
+                            // Lightning can kill it first. Only its remaining HP and block
+                            // are then guaranteed, even if Dark would have overkilled it.
+                            if (bestF >= 0 && lightningPassive >= bestHp + simFoeBlk[bestF])
+                                postDarkEvk = Math.Min(postDarkEvk, bestHp + simFoeBlk[bestF]);
                         }
                         if (bestF >= 0)
                         {
@@ -3149,7 +3168,9 @@ public sealed partial class ObsEncoder
                 ref CalcCard c = ref _calcCards[_paying[k]];
                 _kCost[k] = c.Cost;
                 _kStar[k] = c.Star;
-                _kArrow[k] = c.UsesArrow ? 1 : 0;
+                // Adroit grants block on play even when ShootArrowAtTarget
+                // finds no arrow. The damage budget still needs the arrow.
+                _kArrow[k] = c.UsesArrow && c.Model?.Enchantment is not Adroit ? 1 : 0;
                 _kFreeMask[k] = c.FreeMask;
                 _kVal[k] = c.Block;
                 _kDupBonus[k] = replay.HasAny ? c.BlockSingle : 0;
@@ -4868,6 +4889,19 @@ public sealed partial class ObsEncoder
             per[i] = peBase;
             int v = aims ? peBase * cardHits * effReplay : 0;
             int directDup = aims && !noReplayExtra ? peBase * cardHits : 0;
+            // Fight Me gives Strength after both hits. Each replay sees all
+            // earlier grants, before Weak, Vulnerable and per-hit caps.
+            if (aims && c.Model is FightMe fight && (effReplay > 1 || replay.HasAny))
+            {
+                decimal gain = fight.DynamicVars.Strength.BaseValue;
+                for (int play = 1; play <= effReplay; play++)
+                {
+                    int hit = CalcCardDmgWithSkip(player, enemy, fight,
+                        fight.DynamicVars.Damage.BaseValue + play * gain, ValueProp.Move, player.Creature, skipG | skipA);
+                    if (play < effReplay) v += (hit - peBase) * cardHits;
+                    else directDup = hit * cardHits;
+                }
+            }
             int dupB = directDup;
             int pbB = oS;
             int gShivs = 0;
@@ -5238,6 +5272,31 @@ public sealed partial class ObsEncoder
             }
             unusedFreeAnyBoth = lim.FreeAnyBoth - usedBoth;
         }
+    }
+
+    // For a repeatable Wall the first free plays can be spent on the Wall
+    // itself. Reserve as many as possible while still paying for the subset.
+    private int ExtraWallCasts(int m, int nk, int k, int energy, int stars, in CalcLimits lim,
+        int cost, int star, int unused)
+    {
+        int cap = Math.Min(lim.MaxCards - _mCards[m], lim.MaxSkills - _mSkills[m]);
+        int best = 0;
+        for (int reserved = 0; ; reserved++)
+        {
+            if (reserved > 0)
+            {
+                CalcLimits rest = lim;
+                rest.FreeAnyBoth -= reserved;
+                CalcApplyWaivers(m, nk, stars, rest, _mCost[m], _mStar[m], out cost, out star, out unused);
+                if (cost > energy || star > stars) break;
+            }
+            int free = Math.Min(reserved + unused, cap);
+            int byEnergy = _kCost[k] > 0 ? (energy - cost) / _kCost[k] : int.MaxValue;
+            int byStars = _kStar[k] > 0 ? (stars - star) / _kStar[k] : int.MaxValue;
+            best = Math.Max(best, free + Math.Min(Math.Min(byEnergy, byStars), cap - free));
+            if (best == cap || reserved >= lim.FreeAnyBoth || reserved >= cap) break;
+        }
+        return best;
     }
 
     private int EvalReplayAllocation(
@@ -5965,6 +6024,8 @@ public sealed partial class ObsEncoder
                         {
                             remE *= 2;
                         }
+                        // Thumbscrew applies to the resolved number of attack hits.
+                        if (Options.Calc5Truth && _kAttack[k] && remE > 1) remE += _calc5ThumbscrewCount;
                         xVal = remE;
                         v += xPer[k] * remE;
                         if (replay.HasAny)
@@ -5982,6 +6043,7 @@ public sealed partial class ObsEncoder
                     if (_kStarX[k] && (m & (1 << k)) != 0)
                     {
                         int remS = (stars - effStar) + chemXBonus;
+                        if (Options.Calc5Truth && _kAttack[k] && remS > 1) remS += _calc5ThumbscrewCount;
                         sxVal = remS;
                         v += xPer[k] * remS;
                         if (replay.HasAny)
@@ -6027,13 +6089,7 @@ public sealed partial class ObsEncoder
                 }
                 if (pwK >= 0)
                 {
-                    int remCap = Math.Min(lim.MaxCards - _mCards[m], lim.MaxSkills - _mSkills[m]);
-                    int extraFree = Math.Min(unusedFreeAnyBoth, remCap);
-                    int remAfterFree = remCap - extraFree;
-                    int remByE = _kCost[pwK] > 0 ? (energy - effCost) / _kCost[pwK] : int.MaxValue;
-                    int remByS = _kStar[pwK] > 0 ? (stars - effStar) / _kStar[pwK] : int.MaxValue;
-                    int extraPaid = Math.Min(Math.Min(remByE, remByS), remAfterFree);
-                    extraPwCasts = Math.Max(0, extraFree + extraPaid);
+                    extraPwCasts = ExtraWallCasts(m, nk, pwK, energy, stars, in lim, effCost, effStar, unusedFreeAnyBoth);
                     v += extraPwCasts * _kVal[pwK];
                 }
             }
@@ -6856,13 +6912,7 @@ public sealed partial class ObsEncoder
                 }
                 if (pwK >= 0)
                 {
-                    int remCap = Math.Min(lim.MaxCards - _mCards[m], lim.MaxSkills - _mSkills[m]);
-                    int extraFree = Math.Min(unusedFreeAnyBoth, remCap);
-                    int remAfterFree = remCap - extraFree;
-                    int remByE = _kCost[pwK] > 0 ? (energy - effCost) / _kCost[pwK] : int.MaxValue;
-                    int remByS = _kStar[pwK] > 0 ? (stars - effStar) / _kStar[pwK] : int.MaxValue;
-                    int extraPaid = Math.Min(Math.Min(remByE, remByS), remAfterFree);
-                    maxExtraPw = Math.Clamp(extraFree + extraPaid, 0, 20);
+                    maxExtraPw = Math.Min(20, ExtraWallCasts(m, nk, pwK, energy, stars, in lim, effCost, effStar, unusedFreeAnyBoth));
                 }
             }
             int baseBlk0 = freeSum + _mVal[m] + swBlk + (useStretchBonus ? Math.Max(freeStretchBonus, _mStretchMax[m]) : 0);
