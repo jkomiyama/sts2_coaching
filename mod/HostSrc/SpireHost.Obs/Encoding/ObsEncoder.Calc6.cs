@@ -1271,7 +1271,7 @@ public sealed partial class ObsEncoder
             for (int i = 0; i < nCand && nNonOrbBlk < nonOrbBlkIdx.Length; i++)
             {
                 ref CalcCard cc = ref _calcCards[i];
-                if (cc.Block <= 0 || cc.IsX || cc.IsStarX || cc.IsOstySacrifice) continue;
+                if (cc.Block <= 0 || cc.IsOstySacrifice) continue;
                 if (cc.IsSkill && limits.MaxSkills <= 0) continue;
                 if (cc.IsBound && limits.MaxBound <= 0) continue;
                 bool isOrbCand = false;
@@ -1618,7 +1618,7 @@ public sealed partial class ObsEncoder
                 if (cc.IsSkill) skillPlays += effReplay;
                 if (cc.IsTainted) taintedPlays += effReplay;
                 cardDirectBlk += cc.Block + cc.BlockSingle * extraRep;
-                if (Options.Calc5Truth && cc.OnceBlkSlot0Bonus > seqOnceBonus) seqOnceBonus = cc.OnceBlkSlot0Bonus;
+                seqOnceBonus = Math.Max(seqOnceBonus, cc.SimFirstBlockBonus);
 
                 int plasmaBefore = plasmaEng;
                 SimOrbCardEffect(cc.Model!, effReplay, xVal, nHittable, zeroBaseSlots,
@@ -2194,7 +2194,7 @@ public sealed partial class ObsEncoder
                 int pcPlays = pc.ReplayMult + extraNonOrbRep;
 
                 extraNonOrbBlk += pc.Block + pc.BlockSingle * extraNonOrbRep;
-                if (Options.Calc5Truth && pc.OnceBlkSlot0Bonus > onceBonus) onceBonus = pc.OnceBlkSlot0Bonus;
+                onceBonus = Math.Max(onceBonus, pc.SimFirstBlockBonus);
                 extraCards++;
                 extraPlays += pcPlays;
                 if (pc.IsSkill) extraSkillPlays += pcPlays;
@@ -2556,7 +2556,7 @@ public sealed partial class ObsEncoder
             {
                 hasSummonInHand = true;
             }
-            int blkGain = (cc.IsX || cc.IsStarX || cc.IsOstySacrifice) ? 0 : cc.Block;
+            int blkGain = cc.IsOstySacrifice ? 0 : cc.Block;
             if (sumBase <= 0 && blkGain <= 0) continue;
 
             int estSum = isDirgeX ? (energy + chemXBonus) * sumBase * cc.ReplayMult : sumGain;
@@ -2662,8 +2662,8 @@ public sealed partial class ObsEncoder
                     curS += cStar;
                 }
                 sumBlk += itemBlk[k];
-                if (itemBlk[k] > 0 && Options.Calc5Truth)
-                    onceBonus = Math.Max(onceBonus, cc.OnceBlkSlot0Bonus);
+                if (itemBlk[k] > 0)
+                    onceBonus = Math.Max(onceBonus, cc.SimFirstBlockBonus);
                 sumOsty += itemSum[k];
                 if (cUsed > limits.MaxCards || skUsed > limits.MaxSkills || bUsed > limits.MaxBound
                     || curA > arrows || xCnt > 1 || curE > energy || curS > stars)

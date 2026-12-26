@@ -2592,7 +2592,12 @@ public sealed partial class ObsEncoder
                     int slip = enemy.GetPowerAmount<SlipperyPower>();
                     int curPoisAmt = enemy.GetPowerAmount<PoisonPower>();
                     int newPoisAmt = curPoisAmt + effP;
-                    int triggers = Math.Min(newPoisAmt, Math.Max(1, enemy.GetPower<PoisonPower>()?.TriggerCount ?? 1));
+                    // PoisonPower.TriggerCount is capped by the current stack. Re-evaluate
+                    // it with the new stack, even if the potion applies the first poison.
+                    int triggers = 1;
+                    foreach (Creature opponent in _cs.GetOpponentsOf(enemy))
+                        if (opponent.IsAlive) triggers += opponent.GetPowerAmount<AccelerantPower>();
+                    triggers = Math.Min(newPoisAmt, triggers);
                     int extraTickDmg = 0;
                     if (effP > 0 && !(isSeatCalc && _calc5SkipEnemyTurn))
                     {

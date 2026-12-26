@@ -301,7 +301,6 @@ public sealed partial class ObsEncoder
         public int UnmovRem;
         public int VambraceRem;
         public int PaelsRem;
-        public int Slot0Mult;
         public int Extra2xSlots;
         public int SkipMask;
         public readonly bool Active => SkipMask != 0;
@@ -341,6 +340,7 @@ public sealed partial class ObsEncoder
         public int HeavenlyDrillThresh;
         public bool IsRepeatableParticleWall;
         public bool IsSecondWind;
+        public int SecondWindStretchPer;
         public int SecondWindPer;        // per-exhausted-card block (1x)
         public int SecondWindSlot0Per;   // per-exhausted-card Slot0 extra block (CalcOnceModifiers)
         public int SecondWind2xPer;      // per-exhausted-card 2x extra block (CalcOnceModifiers)
@@ -350,6 +350,7 @@ public sealed partial class ObsEncoder
         public int ReplayMult;           // 1 + Math.Max(0, CardC.ReplayCount)
         public int BlockSingle;          // block(c) for 1 dup play (without Stretch / without 2x once-block when CalcOnceModifiers)
         public int Block;                // base block for c.ReplayMult plays (for SecondWind: Adroit-only base)
+        public int SimFirstBlockBonus;   // one play in the orb/summon estimates
         public int StretchBonus;         // one-shot StretchPower delta on play 0 when CalcFoolStretchOnce is active; 0 otherwise
         public int OnceBlkSlot0Bonus;    // one-shot Unmovable/Vambrace/PaelsLegion bonus on play 0 (CalcOnceModifiers)
         public int OnceBlk2xBonus;       // one-shot Unmovable 2x bonus on slot >= 1 (CalcOnceModifiers)
@@ -423,6 +424,7 @@ public sealed partial class ObsEncoder
         _kFiendPer = new int[SchemaX1.CalcMaxItems],
         _kOnceBlkSlot0 = new int[SchemaX1.CalcMaxItems],
         _kOnceBlk2x = new int[SchemaX1.CalcMaxItems],
+        _kSecondWindStretchPer = new int[SchemaX1.CalcMaxItems],
         _kSecondWindPer = new int[SchemaX1.CalcMaxItems],
         _kSecondWindSlot0Per = new int[SchemaX1.CalcMaxItems],
         _kSecondWind2xPer = new int[SchemaX1.CalcMaxItems],
@@ -1526,7 +1528,6 @@ public sealed partial class ObsEncoder
             onceBlk.SkipMask = (onceBlk.UnmovRem > 0 ? HookCache.OnceBlkSkipUnmovable : 0)
                 | (onceBlk.VambraceRem > 0 ? HookCache.OnceBlkSkipVambrace : 0)
                 | (onceBlk.PaelsRem > 0 ? HookCache.OnceBlkSkipPaelsLegion : 0);
-            onceBlk.Slot0Mult = (onceBlk.UnmovRem > 0 ? 2 : 1) * (onceBlk.VambraceRem > 0 ? 2 : 1) * (onceBlk.PaelsRem > 0 ? 2 : 1);
             onceBlk.Extra2xSlots = Math.Max(0, onceBlk.UnmovRem - 1);
             onceDmg.SkipMask = (onceDmg.VigorAmt > 0 ? HookCache.OnceDmgSkipVigor : 0)
                 | (onceDmg.AimAmt > 0 ? HookCache.OnceDmgSkipAim : 0)
@@ -2020,6 +2021,7 @@ public sealed partial class ObsEncoder
             c.HeavenlyDrillThresh = c.IsHeavenlyDrill ? Math.Max(1, card.DynamicVars.Energy.IntValue) : 0;
             c.IsSecondWind = Options.CalcClassTruthMisc && card is SecondWind;
             c.SecondWindPer = 0;
+            c.SecondWindStretchPer = 0;
             c.SecondWindSlot0Per = 0;
             c.SecondWind2xPer = 0;
             c.IsTheMoon = Options.CalcClassTruthMisc && card is TheMoon;
@@ -2101,7 +2103,9 @@ public sealed partial class ObsEncoder
             c.StretchBonus = 0;
             c.OnceBlkSlot0Bonus = 0;
             c.OnceBlk2xBonus = 0;
-            if (!c.IsX && !c.IsStarX && c.Tt is not (TargetType.AnyAlly or TargetType.AllAllies or TargetType.AnyPlayer))
+            // An X card can still grant fixed block from Adroit.OnPlay.
+            bool fixedAdroit = card.Enchantment is Adroit;
+            if (((!c.IsX && !c.IsStarX) || fixedAdroit) && c.Tt is not (TargetType.AnyAlly or TargetType.AllAllies or TargetType.AnyPlayer))
             {
                 int blockGains = 1;
                 if (Options.CalcFoolDoubleBlock)
@@ -2123,7 +2127,7 @@ public sealed partial class ObsEncoder
                 {
                     blockGains = 2;
                 }
-                bool ownBlockAllowed = (!Options.CalcBlockAndLethalGuards || card.GainsBlock)
+                bool ownBlockAllowed = !c.IsX && !c.IsStarX && (!Options.CalcBlockAndLethalGuards || card.GainsBlock)
                     && !(ostyMissing && (c.IsOstyAttack || card is Sacrifice));
                 bool epReplayBlocked = false;
                 if (Options.CalcBlockAndLethalGuards && card is EscapePlan)
@@ -2180,7 +2184,7 @@ public sealed partial class ObsEncoder
                             cardBlkWithStretch = stretchSkip != 0
                                 ? (int)Math.Max(0m, _hooks.ModifyBlockSkipping(_cs, player.Creature, rawOwn, ownProps, card, onceBlk.SkipMask))
                                 : cardBlkNo;
-                            cardBlkSlot0 = (int)Math.Max(0m, _hooks.ModifyBlockSkipping(_cs, player.Creature, rawOwn, ownProps, card, stretchSkip));
+                            cardBlkSlot0 = (int)Math.Max(0m, _hooks.ModifyBlock(_cs, player.Creature, rawOwn, ownProps, card, null));
                             if (onceBlk.Extra2xSlots > 0)
                             {
                                 int skipNonUnmov = (onceBlk.SkipMask & ~HookCache.OnceBlkSkipUnmovable) | stretchSkip;
@@ -2232,7 +2236,7 @@ public sealed partial class ObsEncoder
                                     adroitWithStretch = stretchSkip != 0
                                         ? (int)Math.Max(0m, _hooks.ModifyBlockSkipping(_cs, player.Creature, baseBlk, bv.Props, card, onceBlk.SkipMask))
                                         : adroitNo;
-                                    adroitSlot0 = (int)Math.Max(0m, _hooks.ModifyBlockSkipping(_cs, player.Creature, baseBlk, bv.Props, card, stretchSkip));
+                                    adroitSlot0 = (int)Math.Max(0m, _hooks.ModifyBlock(_cs, player.Creature, baseBlk, bv.Props, card, null));
                                     if (onceBlk.Extra2xSlots > 0)
                                     {
                                         int skipNonUnmov = (onceBlk.SkipMask & ~HookCache.OnceBlkSkipUnmovable) | stretchSkip;
@@ -2281,7 +2285,7 @@ public sealed partial class ObsEncoder
                                     adroitWithStretch = stretchSkip != 0
                                         ? (int)Math.Max(0m, _hooks.ModifyBlockSkipping(_cs, player.Creature, baseBlk, bv.Props, card, onceBlk.SkipMask))
                                         : adroitNo;
-                                    adroitSlot0 = (int)Math.Max(0m, _hooks.ModifyBlockSkipping(_cs, player.Creature, baseBlk, bv.Props, card, stretchSkip));
+                                    adroitSlot0 = (int)Math.Max(0m, _hooks.ModifyBlock(_cs, player.Creature, baseBlk, bv.Props, card, null));
                                     if (onceBlk.Extra2xSlots > 0)
                                     {
                                         int skipNonUnmov = (onceBlk.SkipMask & ~HookCache.OnceBlkSkipUnmovable) | stretchSkip;
@@ -2322,7 +2326,7 @@ public sealed partial class ObsEncoder
                                     adroitWithStretch = stretchSkip != 0
                                         ? (int)Math.Max(0m, _hooks.ModifyBlockSkipping(_cs, player.Creature, baseBlk, bv.Props, card, onceBlk.SkipMask))
                                         : adroitNo;
-                                    adroitSlot0 = (int)Math.Max(0m, _hooks.ModifyBlockSkipping(_cs, player.Creature, baseBlk, bv.Props, card, stretchSkip));
+                                    adroitSlot0 = (int)Math.Max(0m, _hooks.ModifyBlock(_cs, player.Creature, baseBlk, bv.Props, card, null));
                                     if (onceBlk.Extra2xSlots > 0)
                                     {
                                         int skipNonUnmov = (onceBlk.SkipMask & ~HookCache.OnceBlkSkipUnmovable) | stretchSkip;
@@ -2358,7 +2362,10 @@ public sealed partial class ObsEncoder
                     c.SecondWind2xPer = onceBlk.Extra2xSlots > 0 ? Math.Max(0, cardBlk2x - cardBlkNo) : 0;
                     c.BlockSingle = adroitNo;
                     c.Block = adroitNo * replayMult;
-                    c.StretchBonus = stretchApplies ? Math.Max(0, (cardBlkWithStretch - cardBlkNo) + (adroitWithStretch - adroitNo)) : 0;
+                    // Stretch persists through every GainBlock of this play. The number of
+                    // cards actually exhausted depends on which other skills the subset played.
+                    c.SecondWindStretchPer = stretchApplies ? Math.Max(0, cardBlkWithStretch - cardBlkNo) : 0;
+                    c.StretchBonus = stretchApplies ? Math.Max(0, adroitWithStretch - adroitNo) : 0;
                     c.OnceBlkSlot0Bonus = onceBlk.Active ? Math.Max(0, adroitSlot0 - adroitNo) : 0;
                     c.OnceBlk2xBonus = onceBlk.Extra2xSlots > 0 ? Math.Max(0, adroit2x - adroitNo) : 0;
                 }
@@ -2387,6 +2394,15 @@ public sealed partial class ObsEncoder
                     c.OnceBlk2xBonus = onceBlk.Extra2xSlots > 0 ? Math.Max(0, blk2xSingle - blkNoSingle) : 0;
                 }
                 c.Block += CalcFeelNoPainCardBlock(player, card, hand, c.Cost, replayMult, corruption, shadowmeldAmt);
+            }
+            // When a first-play multiplier is active, slot 0 already includes Stretch.
+            // Round after all modifiers on each gain (Frail can leave a fraction).
+            // Giving the subset a second, independent Stretch choice would count it twice.
+            c.SimFirstBlockBonus = onceBlk.Active && Options.Calc5Truth ? c.OnceBlkSlot0Bonus : c.StretchBonus;
+            if (onceBlk.Active)
+            {
+                c.StretchBonus = 0;
+                c.SecondWindStretchPer = 0;
             }
             c.HasHits = CalcVar(nv, _cCalcHits, -1, out int h) || CalcVar(nv, _cHitCount, -1, out h);
             if (!c.HasHits && TryReadUnprintedHits(card, out h))
@@ -3048,7 +3064,7 @@ public sealed partial class ObsEncoder
             for (int i = 0; i < nCand; i++)
             {
                 ref CalcCard c = ref _calcCards[i];
-                bool swHasBlk = c.IsSecondWind && c.SecondWindPer > 0 && nonAtkOther > 0;
+                bool swHasBlk = c.IsSecondWind && c.SecondWindPer + c.SecondWindStretchPer + c.SecondWindSlot0Per > 0 && nonAtkOther > 0;
                 if (c.Block <= 0 && c.StretchBonus <= 0 && c.OnceBlkSlot0Bonus <= 0 && !swHasBlk)
                 {
                     continue;
@@ -3111,10 +3127,10 @@ public sealed partial class ObsEncoder
                         continue;
                     }
                     ref CalcCard c = ref _calcCards[i];
-                    bool swHasBlk = c.IsSecondWind && c.SecondWindPer > 0 && bNonAtkOther > 0;
+                    bool swHasBlk = c.IsSecondWind && c.SecondWindPer + c.SecondWindStretchPer + c.SecondWindSlot0Per > 0 && bNonAtkOther > 0;
                     if (c.Block <= 0 && c.StretchBonus <= 0 && c.OnceBlkSlot0Bonus <= 0 && !swHasBlk)
                     {
-                        continue; // X / StarX cards have block 0
+                        continue;
                     }
                     if (c.IsSkill && bLim.MaxSkills <= 0)
                     {
@@ -3154,7 +3170,7 @@ public sealed partial class ObsEncoder
                     else
                     {
                         _paying.Add(i);
-                        int swEst = swHasBlk ? bNonAtkOther * (c.SecondWindPer + c.SecondWindSlot0Per) : 0;
+                        int swEst = swHasBlk ? bNonAtkOther * (c.SecondWindPer + c.SecondWindSlot0Per + c.SecondWindStretchPer) : 0;
                         int pwEst = c.IsRepeatableParticleWall && c.Star > 0 ? c.Block * Math.Max(1, stars / c.Star) : 0;
                         long keyVal = Math.Max(pwEst, c.Block + swEst + c.StretchBonus + c.OnceBlkSlot0Bonus + (replayCanApply ? c.BlockSingle : 0));
                         _payKeys.Add(CalcKey(keyVal, c.Pos));
@@ -3190,6 +3206,7 @@ public sealed partial class ObsEncoder
                 _kParticleWall[k] = c.IsRepeatableParticleWall;
                 _kSecondWind[k] = c.IsSecondWind;
                 _kSecondWindPer[k] = c.SecondWindPer;
+                _kSecondWindStretchPer[k] = c.SecondWindStretchPer;
                 _kSecondWindSlot0Per[k] = c.SecondWindSlot0Per;
                 _kSecondWind2xPer[k] = c.SecondWind2xPer;
                 _kLeavesHandNonAtk[k] = !c.IsAttack && !c.IsRepeatableParticleWall;
@@ -5274,6 +5291,14 @@ public sealed partial class ObsEncoder
         }
     }
 
+    private int BestStretchBonus(int m, int freeBonus, int swK, int exhausts)
+    {
+        int best = Math.Max(freeBonus, _mStretchMax[m]);
+        if (swK >= 0)
+            best = Math.Max(best, _kStretchBonus[swK] + exhausts * _kSecondWindStretchPer[swK]);
+        return best;
+    }
+
     // For a repeatable Wall the first free plays can be spent on the Wall
     // itself. Reserve as many as possible while still paying for the subset.
     private int ExtraWallCasts(int m, int nk, int k, int energy, int stars, in CalcLimits lim,
@@ -5463,8 +5488,7 @@ public sealed partial class ObsEncoder
         int extraPwCasts,
         int extraPwReplays,
         int swK,
-        int swKEff,
-        bool useStretchBonus)
+        int swKEff)
     {
         if (!onceBlk.Active)
         {
@@ -5472,7 +5496,6 @@ public sealed partial class ObsEncoder
         }
         int bestS0 = 0;
         int bestS0Src = -1;
-        int bestS0StretchExtra = 0;
         // Collect play-sources (max 2 per item for SecondWind play0 vs replays, total <= 24)
         Span<int> srcS2 = stackalloc int[24];
         Span<int> srcCnt = stackalloc int[24];
@@ -5497,11 +5520,9 @@ public sealed partial class ObsEncoder
                     int si = nSrc++;
                     srcS2[si] = s2;
                     srcCnt[si] = 1;
-                    int stEx = useStretchBonus && _kStretchBonus[k] > 0 ? _kStretchBonus[k] * Math.Max(0, onceBlk.Slot0Mult - 1) : 0;
-                    if (s0 + stEx > bestS0 + bestS0StretchExtra)
+                    if (s0 > bestS0)
                     {
                         bestS0 = s0;
-                        bestS0StretchExtra = stEx;
                         bestS0Src = si;
                     }
                 }
@@ -5510,10 +5531,9 @@ public sealed partial class ObsEncoder
                     int si = nSrc++;
                     srcS2[si] = _kOnceBlk2x[k];
                     srcCnt[si] = totPlays - 1;
-                    if (_kOnceBlkSlot0[k] > bestS0 + bestS0StretchExtra)
+                    if (_kOnceBlkSlot0[k] > bestS0)
                     {
                         bestS0 = _kOnceBlkSlot0[k];
-                        bestS0StretchExtra = 0;
                         bestS0Src = si;
                     }
                 }
@@ -5529,17 +5549,15 @@ public sealed partial class ObsEncoder
                     int si = nSrc++;
                     srcS2[si] = s2;
                     srcCnt[si] = fullPlays;
-                    int stEx = useStretchBonus && _kStretchBonus[k] > 0 ? _kStretchBonus[k] * Math.Max(0, onceBlk.Slot0Mult - 1) : 0;
-                    if (s0 + stEx > bestS0 + bestS0StretchExtra)
+                    if (s0 > bestS0)
                     {
                         bestS0 = s0;
-                        bestS0StretchExtra = stEx;
                         bestS0Src = si;
                     }
                 }
             }
         }
-        int total = bestS0 + bestS0StretchExtra;
+        int total = bestS0;
         if (bestS0Src >= 0)
         {
             srcCnt[bestS0Src]--;
@@ -6183,11 +6201,11 @@ public sealed partial class ObsEncoder
             }
             if (useStretchBonus)
             {
-                v += Math.Max(freeStretchBonus, _mStretchMax[m]);
+                v += BestStretchBonus(m, freeStretchBonus, swK, swKEff);
             }
             if (useOnceBlk)
             {
-                v += EvalOnceBlkBonus(m, nk, in onceBlk, extraPlaysPerK, pwK, extraPwCasts, extraPwReplays, swK, swKEff, useStretchBonus);
+                v += EvalOnceBlkBonus(m, nk, in onceBlk, extraPlaysPerK, pwK, extraPwCasts, extraPwReplays, swK, swKEff);
             }
             // FiendFire hand-consumed coupling
             int fiendRem = 0;
@@ -6915,7 +6933,7 @@ public sealed partial class ObsEncoder
                     maxExtraPw = Math.Min(20, ExtraWallCasts(m, nk, pwK, energy, stars, in lim, effCost, effStar, unusedFreeAnyBoth));
                 }
             }
-            int baseBlk0 = freeSum + _mVal[m] + swBlk + (useStretchBonus ? Math.Max(freeStretchBonus, _mStretchMax[m]) : 0);
+            int baseBlk0 = freeSum + _mVal[m] + swBlk + (useStretchBonus ? BestStretchBonus(m, freeStretchBonus, swK, swKEff) : 0);
             int cardsUsed = freeCount + _mCards[m];
             bool usedAttack = freeUsedAttack || _mUsedAttack[m];
             int basePlays0 = initPlays + _mPlays[m];
@@ -6933,7 +6951,7 @@ public sealed partial class ObsEncoder
                     if (useOnceBlk)
                     {
                         for (int k = 0; k < nk; k++) extraPlaysPerK[k] = 0;
-                        onceBonus = EvalOnceBlkBonus(m, nk, in onceBlk, extraPlaysPerK, pwK, exPw, 0, swK, swKEff, useStretchBonus);
+                        onceBonus = EvalOnceBlkBonus(m, nk, in onceBlk, extraPlaysPerK, pwK, exPw, 0, swK, swKEff);
                     }
                     EvalCandidate(baseBlk + onceBonus, cardsUsed, swKEff, usedAttack, basePlays, baseTainted, baseSkills, bwBasePlays, bwDmg, witherHitsBuf, combHitBuf, foeHpSpan, foeBlockSpan, foeCanDie, foeExplosive, witherCardsLeft, vitalSparkSources, foeEnrage);
                 }
@@ -6941,20 +6959,20 @@ public sealed partial class ObsEncoder
                 {
                     int repGain = EvalReplayAllocation(m, nk, in replay, 0, 0, pwK, exPw, isBlockMode: true, deprioritizeSelfLoss: false, 0, 0,
                         extraPlaysPerK, unusedExtraShivs, out int exPwRep, out int exPlays, out int exTainted, out int exBw, out int exSkills);
-                    int onceBonus = useOnceBlk ? EvalOnceBlkBonus(m, nk, in onceBlk, extraPlaysPerK, pwK, exPw, exPwRep, swK, swKEff, useStretchBonus) : 0;
+                    int onceBonus = useOnceBlk ? EvalOnceBlkBonus(m, nk, in onceBlk, extraPlaysPerK, pwK, exPw, exPwRep, swK, swKEff) : 0;
                     EvalCandidate(baseBlk + repGain + onceBonus, cardsUsed, swKEff, usedAttack, basePlays + exPlays, baseTainted + exTainted, baseSkills + exSkills, bwBasePlays + exBw, bwDmg, witherHitsBuf, combHitBuf, foeHpSpan, foeBlockSpan, foeCanDie, foeExplosive, witherCardsLeft, vitalSparkSources, foeEnrage);
                     if (bloodWallActive && exBw > 0)
                     {
                         int repGainSafe = EvalReplayAllocation(m, nk, in replay, 0, 0, pwK, exPw, isBlockMode: true, deprioritizeSelfLoss: true, 0, 0,
                             extraPlaysPerK, unusedExtraShivs, out int exPwRepS, out int exPlaysS, out int exTaintedS, out int exBwS, out int exSkillsS);
-                        int onceBonusS = useOnceBlk ? EvalOnceBlkBonus(m, nk, in onceBlk, extraPlaysPerK, pwK, exPw, exPwRepS, swK, swKEff, useStretchBonus) : 0;
+                        int onceBonusS = useOnceBlk ? EvalOnceBlkBonus(m, nk, in onceBlk, extraPlaysPerK, pwK, exPw, exPwRepS, swK, swKEff) : 0;
                         EvalCandidate(baseBlk + repGainSafe + onceBonusS, cardsUsed, swKEff, usedAttack, basePlays + exPlaysS, baseTainted + exTaintedS, baseSkills + exSkillsS, bwBasePlays + exBwS, bwDmg, witherHitsBuf, combHitBuf, foeHpSpan, foeBlockSpan, foeCanDie, foeExplosive, witherCardsLeft, vitalSparkSources, foeEnrage);
                     }
                     if (enrageActive && exSkills > 0)
                     {
                         int repGainNonSk = EvalReplayAllocation(m, nk, in replay, 0, 0, pwK, exPw, isBlockMode: true, deprioritizeSelfLoss: bloodWallActive, 0, 0,
                             extraPlaysPerK, unusedExtraShivs, out int exPwRepE, out int exPlaysE, out int exTaintedE, out int exBwE, out int exSkillsE, deprioritizeEnrageSkill: true);
-                        int onceBonusE = useOnceBlk ? EvalOnceBlkBonus(m, nk, in onceBlk, extraPlaysPerK, pwK, exPw, exPwRepE, swK, swKEff, useStretchBonus) : 0;
+                        int onceBonusE = useOnceBlk ? EvalOnceBlkBonus(m, nk, in onceBlk, extraPlaysPerK, pwK, exPw, exPwRepE, swK, swKEff) : 0;
                         EvalCandidate(baseBlk + repGainNonSk + onceBonusE, cardsUsed, swKEff, usedAttack, basePlays + exPlaysE, baseTainted + exTaintedE, baseSkills + exSkillsE, bwBasePlays + exBwE, bwDmg, witherHitsBuf, combHitBuf, foeHpSpan, foeBlockSpan, foeCanDie, foeExplosive, witherCardsLeft, vitalSparkSources, foeEnrage);
                     }
                 }
