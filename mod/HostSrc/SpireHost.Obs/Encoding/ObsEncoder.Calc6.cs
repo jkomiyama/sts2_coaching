@@ -3208,7 +3208,8 @@ public sealed partial class ObsEncoder
                 if (cc.Tt != TargetType.AnyEnemy) continue;
                 if (cc.IsSkill && limits.MaxSkills <= 0) continue;
                 if (cc.IsBound && limits.MaxBound <= 0) continue;
-                if (cc.UsesArrow && arrows <= 0) continue;
+                // SurroundedPower.BeforeCardPlayed changes direction on
+                // targeting. ArrowCmd only checks for an arrow later, on play.
                 int cCost = cc.FreeMask != 0 ? 0 : cc.Cost;
                 int cStar = (cc.FreeMask & FreeBitAnyBoth) != 0 ? 0 : cc.Star;
                 if ((cc.IsX || cCost <= energy) && (cc.IsStarX || cStar <= stars))
