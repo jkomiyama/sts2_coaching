@@ -1357,6 +1357,9 @@ public sealed partial class ObsEncoder
                     int perHit = Math.Max(0, (int)mod);
                     int eBlock = Math.Max(0, _w.Get(T.Creatures, cr, CreatureC.Block));
                     int ehp = _w.Get(T.Creatures, cr, CreatureC.Hp);
+                    // HardToKillPower caps HP loss per hit after block, even when
+                    // the entire volley comes from a single card.
+                    int cap = enemy.GetPowerAmount<HardToKillPower>();
                     int slip = enemy.GetPowerAmount<SlipperyPower>();
                     int totD;
                     int hpD;
@@ -1372,7 +1375,7 @@ public sealed partial class ObsEncoder
                             int rem = perHit - b;
                             if (rem <= 0) continue;
                             if (curS > 0) { hL += 1; curS--; }
-                            else { hL += rem; }
+                            else { hL += cap > 0 ? Math.Min(rem, cap) : rem; }
                         }
                         totD = bL + hL;
                         hpD = hL;
@@ -1397,6 +1400,7 @@ public sealed partial class ObsEncoder
                             int rem = d - b;
                             if (rem <= 0) continue;
                             if (curBuf > 0) { curBuf--; continue; }
+                            if (cap > 0) rem = Math.Min(rem, cap);
                             if (curHs != int.MaxValue)
                             {
                                 rem = Math.Min(rem, curHs);
@@ -1410,7 +1414,7 @@ public sealed partial class ObsEncoder
 
                     // (Skittish gains its block after the whole attack command, SkittishPower.AfterAttack: the X card's hits
                     // land first.)
-                    bool kills = ehp >= 0 && hpD >= ehp && !IsFoeDeathOrUnmodeledGuarded(enemy, ignoreSkittish: true) && Hook.ShouldDie(_run, _cs, enemy, out _);
+                    bool kills = ehp >= 0 && hpD >= ehp && !IsFoeDeathOrUnmodeledGuarded(enemy, ignoreSkittish: true, modeledHardToKill: true) && Hook.ShouldDie(_run, _cs, enemy, out _);
                     if (bestFoeRow < 0 || (kills && !canKillBest) || (kills == canKillBest && totD > bestTotalDmg))
                     {
                         bestFoeRow = cr;
@@ -1455,13 +1459,13 @@ public sealed partial class ObsEncoder
         }
     }
 
-    private bool IsFoeDeathOrUnmodeledGuarded(Creature enemy, bool allowAdaptable = false, bool ignoreSkittish = false)
+    private bool IsFoeDeathOrUnmodeledGuarded(Creature enemy, bool allowAdaptable = false, bool ignoreSkittish = false, bool modeledHardToKill = false)
     {
         IReadOnlyList<PowerModel> ep = enemy.Powers;
         for (int i = 0; i < ep.Count; i++)
         {
             PowerModel pw = ep[i];
-            if (pw is HardToKillPower or CurlUpPower or IllusionPower or SteamEruptionPower)
+            if ((pw is HardToKillPower && !modeledHardToKill) || pw is CurlUpPower or IllusionPower or SteamEruptionPower)
             {
                 return true;
             }
@@ -1490,6 +1494,21 @@ public sealed partial class ObsEncoder
     // =====================================================================================================
     //  Feature (a): Table 27 POT_CALC (Deterministic Combat Potion Counterfactual Previews)
     // =====================================================================================================
+
+    // WeakPower is multiplicative. Apply it before CreatureCmd truncates
+    // each hit to an integer. A displayed hit may already include a cap.
+    private int WeakPotionHit(int index, int shown, decimal multiplier, Creature player, Creature enemy)
+    {
+        decimal damage = shown;
+        int row = _calc5HitIntentRow[index];
+        if (row >= 0 && row < _intentAttacks.Length && _intentAttacks[row] is AttackIntent attack && attack.DamageCalc != null)
+        {
+            decimal raw = _hooks.ModifyDamage(_run, _cs, player, enemy, attack.DamageCalc(), ValueProp.Move, null, null,
+                ModifyDamageHookType.All, CardPreviewMode.None);
+            if ((int)raw == shown) damage = raw;
+        }
+        return Math.Max(0, (int)(damage * multiplier));
+    }
 
     private int CalcPotionHitDamage(Player player, Creature target, decimal baseDmg, ValueProp props, out int hpLost)
     {
@@ -2404,7 +2423,7 @@ public sealed partial class ObsEncoder
                             int d = _calc5HitDmg[i];
                             if (_calc5HitPowered[i] && _calc5HitSourceFoe[i] == f && d > 0)
                             {
-                                d = Math.Max(0, (int)(d * wMult));
+                                d = WeakPotionHit(i, d, wMult, pCre, enemy);
                             }
                             hitOverride[i] = d;
                         }
@@ -2461,7 +2480,7 @@ public sealed partial class ObsEncoder
                         {
                             if (_calc5HitPowered[i] && _calc5HitSourceFoe[i] == f && hitOverride[i] > 0)
                             {
-                                hitOverride[i] = Math.Max(0, (int)(hitOverride[i] * wMult));
+                                hitOverride[i] = WeakPotionHit(i, hitOverride[i], wMult, pCre, enemy);
                             }
                         }
                     }

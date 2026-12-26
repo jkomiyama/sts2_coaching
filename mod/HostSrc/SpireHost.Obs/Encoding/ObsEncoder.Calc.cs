@@ -1359,6 +1359,20 @@ public sealed partial class ObsEncoder
         {
             hasExtraTurn = true;
         }
+        // PaelsEye.BeforeSideTurnEndEarly exhausts the hand before its
+        // turn-end effects. Other extra turns do not exhaust the hand.
+        bool eyeExhaustsHand = false;
+        if (playerSide && hasExtraTurn && Options.CalcClassTruthMisc && Options.Calc5Truth)
+        {
+            foreach (RelicModel relic in player.Relics)
+            {
+                if (relic is PaelsEye eye && !Melted(eye) && eye.ShouldTakeExtraTurnEarly(player))
+                {
+                    eyeExhaustsHand = true;
+                    break;
+                }
+            }
+        }
         if (Options.CalcNecroRegentTruth && playerDoom > 0)
         {
             for (int hi = 0; hi < nEarlyPowerHits; hi++)
@@ -1947,7 +1961,7 @@ public sealed partial class ObsEncoder
                     limits.MaxCards = Math.Min(limits.MaxCards, Math.Max(0, 3 - cardsPlayedTurn));
                 }
             }
-            if (playerSide && card.HasTurnEndInHandEffect)
+            if (playerSide && !eyeExhaustsHand && card.HasTurnEndInHandEffect)
             {
                 if (CalcVar(nv, _cDamage, -1, out int d))
                 {
@@ -2734,13 +2748,16 @@ public sealed partial class ObsEncoder
             _thIntangible[f] = enTh != null && FindPowerFast<IntangiblePower>(enTh) != null;
             _thShell[f] = hardenedShellRem[f];
             // The orbs and powers of the turn's end and the poison of the foe's turn are no card attacks: Skittish gains no
-            // block from them, and Hardened Shell only caps the HP they take (eotShellOk).
+            // block from them, and Hardened Shell resets before poison on the next side turn.
             bool eotNonSlipGuarded = enTh == null || deathGuarded[f] || FindPowerFast<BufferPower>(enTh) != null
-                || FindPowerFast<IntangiblePower>(enTh) != null || FindPowerFast<HardToKillPower>(enTh) != null
+                || FindPowerFast<IntangiblePower>(enTh) != null || (!Options.Calc5Truth && FindPowerFast<HardToKillPower>(enTh) != null)
                 || FindPowerFast<CurlUpPower>(enTh) != null;
             bool eotGuarded = eotNonSlipGuarded || foeSlippery[f] > 0;
-            bool eotShellOk = ehp <= hardenedShellRem[f];
             int poison = skipEnemyTurn ? 0 : Math.Max(0, _w.Get(T.Creatures, e, CreatureC.PoisonNextTurn));
+            // PoisonNextTurn includes the per-tick caps. Accelerant's ticks
+            // share the new side's full shell, independent of the player's hits.
+            if (enTh?.GetPowerAmount<HardenedShellPower>() is > 0 and int fullShell)
+                poison = Math.Min(poison, fullShell);
             // Calc6r4 (H1): AdaptablePower (TestSubject Phase 1/2) revives after death, so it stays guarded/deathGuarded
             // for permanent combat-kill flags (FOE.KILL=0), BUT EOT Orb or Enemy-Turn-Start Poison knocking it to <=0 HP
             // runs BEFORE ExecuteEnemyTurn -> AdaptablePower.AfterDeath -> TriggerDeadState (RESPAWN_MOVE), 100% cancelling
@@ -2788,6 +2805,7 @@ public sealed partial class ObsEncoder
                 int purePostSlipPoison = (!skipEnemyTurn && enemySlip != null && poison > 0)
                     ? CalcPostSlipperyPoisonDmg(enemySlip, foeSlippery[f])
                     : 0;
+                eotHpDmg = Math.Min(eotHpDmg, hardenedShellRem[f]);
                 orbKills = playerSide && eotHpDmg > 0 && _w.Get(T.Creatures, e, CreatureC.Hittable) == 1 && ehp >= 0 && nonSlipFree && eotHpDmg >= ehp;
                 purePoisonKills = playerSide && !skipEnemyTurn && ehp >= 0 && nonSlipFree && purePostSlipPoison >= ehp;
                 combinedOrbPoisonKills = playerSide && !skipEnemyTurn && !orbKills && !purePoisonKills
@@ -2796,17 +2814,31 @@ public sealed partial class ObsEncoder
             }
             else
             {
+                int orbHp = Math.Max(0, orbEndFoe - Math.Max(0, eblk));
+                if (Options.Calc5Truth && orbHp > 0 && enTh?.GetPowerAmount<HardToKillPower>() is > 0 and int hardCap)
+                {
+                    // HardToKillPower limits each hit's HP loss after block.
+                    int shield = Math.Max(0, eblk);
+                    int ApplyHitCap(int hit)
+                    {
+                        int blocked = Math.Min(shield, hit);
+                        shield -= blocked;
+                        return Math.Min(hit - blocked, hardCap);
+                    }
+                    orbHp = 0;
+                    for (int hi = 0; hi < nEotAoeHits; hi++) orbHp += ApplyHitCap(eotAoeHits[hi]);
+                    if (nHittable == 1)
+                        for (int hi = 0; hi < nEotSingleHits; hi++) orbHp += ApplyHitCap(eotSingleHits[hi]);
+                    if (playerSide && csDarkPerFoe[f] > 0) orbHp += ApplyHitCap(csDarkPerFoe[f]);
+                }
+                orbHp = Math.Min(orbHp, hardenedShellRem[f]);
                 orbKills = playerSide && (Options.UseThornsTruncCalc || Options.CalcSteamEruption || Options.CalcClassTruthMisc || Options.Calc4Truth) && orbEndFoe > 0
                     && _w.Get(T.Creatures, e, CreatureC.Hittable) == 1 && ehp >= 0 && foeNotEotGuarded
-                    && orbEndFoe >= ehp + Math.Max(0, eblk);
+                    && orbHp >= ehp;
                 purePoisonKills = playerSide && !skipEnemyTurn && (Options.PublicInputsV2 || Options.CalcSteamEruption) && ehp >= 0 && foePoisonFree && poison >= ehp;
                 combinedOrbPoisonKills = (Options.CalcClassTruthMisc || Options.Calc4Truth) && playerSide && !skipEnemyTurn && !orbKills && !purePoisonKills
                     && orbEndFoe > 0 && poison > 0 && _w.Get(T.Creatures, e, CreatureC.Hittable) == 1 && ehp >= 0 && foeNotEotGuarded
-                    && (ehp - Math.Max(0, orbEndFoe - Math.Max(0, eblk))) <= poison;
-            }
-            if (!eotShellOk)
-            {
-                orbKills = purePoisonKills = combinedOrbPoisonKills = false;
+                    && (ehp - orbHp) <= poison;
             }
             bool poisonKills = purePoisonKills || combinedOrbPoisonKills;
             bool foeDeathGuarded = deathGuarded[f] || (Options.CalcSteamEruption && foeSteamEruption[f] > 0);
