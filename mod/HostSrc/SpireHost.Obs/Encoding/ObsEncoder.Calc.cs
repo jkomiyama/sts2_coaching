@@ -3173,7 +3173,10 @@ public sealed partial class ObsEncoder
                         continue;
                     }
                     bool replayCanApply = replay.HasAny && c.BlockSingle > 0 && replay.AppliesTo(c.IsSkill, c.IsAttack, c.IsWahOrCho);
+                    // A zero-cost attack can still cost Ripple Basin's end
+                    // block. Leave it optional when minimizing HP loss.
                     bool mustOptimize = c.FreeMask != 0
+                        || (useJointBlock && rippleBasin && attacksPlayedTurn == 0 && c.IsAttack)
                         || bLim.MaxCards < int.MaxValue
                         || (c.IsSkill && bLim.MaxSkills < int.MaxValue)
                         || (Options.Calc6Truth && c.IsBound && bLim.MaxBound < int.MaxValue)
