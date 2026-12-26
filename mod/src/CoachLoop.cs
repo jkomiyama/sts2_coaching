@@ -8,6 +8,7 @@ using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Godot;
+using MegaCrit.Sts2.Core.Events;
 using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Nodes.CommonUi;
 using MegaCrit.Sts2.Core.Nodes.Screens.Capstones;
@@ -259,11 +260,21 @@ public sealed class CoachLoop
             return;
         }
         _shown = serial;
-        _moves = Merge((JsonArray)reply["actions"]!);
-        if (_state == ScanState.Ask && !_peek && _asked != null) (_asked.Moves, _asked.Reply) = (_moves, reply);
+        List<Move> ranked = Merge((JsonArray)reply["actions"]!);
+        if (_state == ScanState.Ask && !_peek && _asked != null) (_asked.Moves, _asked.Reply) = (ranked, reply);
+        _moves = ForDisplay(ranked, _actions);
         _hud.SetNumbers((double?)reply["pwin"], (double?)reply["hp"], (double?)reply["floors"]);
         Log.Info($"decision {serial}: {(double)reply["ms"]!:0} ms, win {(double)reply["pwin"]!:0.000}, {string.Join(", ", _moves.Take(3).Select(m => $"{m.Label} {m.Prob:0.000}"))}{((bool?)reply["forgot"] == true ? ", the last move is unknown to the AI" : "")}");
         Render();
+    }
+
+    // Trial.DoubleDown opens the abandon-run confirmation. Omit that button
+    // from advice and feedback only. Keep the model reply and decision log intact.
+    private static List<Move> ForDisplay(List<Move> ranked, List<LegalAction> actions)
+    {
+        int abandon = actions.FindIndex(a => a.Verb == Verb.ChooseOption &&
+            a.Source.Object is EventOption { TextKey: "TRIAL.pages.REJECT.options.DOUBLE_DOWN" });
+        return abandon < 0 ? ranked : ranked.FindAll(m => !m.Rows.Contains(abandon));
     }
 
     private List<Move> Merge(JsonArray actions)
@@ -478,7 +489,9 @@ public sealed class CoachLoop
     private void Judge(Asked a, int move)
     {
         string mine = Texts.Get("your_move", a.Labels[move]);
-        if (a.Moves is not { Count: > 0 } moves) { _hud.SetMove("", "", true); return; }   // (moved before the AI had answered)
+        if (a.Moves is null) { _hud.SetMove("", "", true); return; }
+        List<Move> moves = ForDisplay(a.Moves, a.Actions);
+        if (moves.Count == 0) { _hud.SetMove("", "", true); return; }
         int k = moves.FindIndex(m => m.Rows.Contains(move));
         if (k < 0) { _hud.SetMove(mine, Texts.Get("not_ranked"), false); return; }
         if (k > 0 && a.Kind == DecisionKind.Reward && a.Actions[move].Verb == Verb.ChooseOption && a.Actions[moves[0].First].Verb == Verb.ChooseOption)
