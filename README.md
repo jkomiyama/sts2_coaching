@@ -28,9 +28,7 @@ AIが自分でプレイしたときの勝率です。各マス1,024戦、合わ�
 
 ## 使い方
 
-Codex などのAIエージェントに「https://github.com/jkomiyama/sts2_coaching をMODとしてインストールする方法」と聞くのがおすすめです。手順を案内し、そのまま実行もしてくれます。
-
-MODを導入する前に、セーブデータのバックアップを取っておくことをおすすめします。
+Codex などのAIエージェントに「https://github.com/jkomiyama/sts2_coaching をMODとしてインストールする方法。MODを導入する前に、セーブデータのバックアップを取っておいて。」などと聞くのがおすすめです。手順を案内し、そのまま実行もしてくれます。
 
 ### かんたん導入(おすすめ)
 
@@ -130,7 +128,7 @@ Play the game yourself and see what an AI would do. The AI is the EMA model of a
 
 The mod has only the bare minimum of features: you are encouraged to modify it to suit your own use, and to share your modified versions.
 
-The easiest way is to ask an AI agent such as Codex "How do I install https://github.com/jkomiyama/sts2_coaching as a mod?"; it can walk you through the steps and run them for you.
+We recommend asking an AI agent such as Codex, "How do I install https://github.com/jkomiyama/sts2_coaching as a mod? Please back up my save files before installing the mod." It can walk you through the steps and run them for you.
 
 **Easy install:** download `Sts2Coach-…zip` from [Releases](https://github.com/jkomiyama/sts2_coaching/releases) and unzip it anywhere; close the game and double-click `install.bat`. It downloads the AI's runtime (PyTorch) and the model (about 1 GB) and puts the mod into the game; no .NET SDK or Python is needed. Leave the folder where it is. `update_model.bat` fetches a newer model when there is one, `uninstall.bat` takes the mod out. If the Windows firewall asks about Python, you can leave it blocked: the coach talks to its AI on this PC only (127.0.0.1). Needs Windows, the game at v0.115.0 and about 5 GB of free space; an NVIDIA GPU is used if there is one.
 
@@ -171,7 +169,7 @@ This repository is under the [MIT License](LICENSE). You are free to modify and 
 
 本MOD只有最基本的功能,欢迎根据自己的需要自由修改,也欢迎发布修改后的MOD。
 
-推荐向 Codex 等AI代理提问“如何把 https://github.com/jkomiyama/sts2_coaching 作为MOD安装”,它会说明步骤并可直接替你执行。
+建议这样问 Codex 等 AI 智能体：“如何将 https://github.com/jkomiyama/sts2_coaching 作为 MOD 安装？请在安装 MOD 前帮我备份游戏存档。”它可以为你说明安装步骤，也可以直接帮你执行。
 
 **简易安装:** 从 [Releases](https://github.com/jkomiyama/sts2_coaching/releases) 下载 `Sts2Coach-…zip` 并解压到任意位置;关闭游戏后双击 `install.bat`。它会自动下载AI的运行环境(PyTorch)和模型(约1GB)并把MOD装进游戏,不需要 .NET SDK 或 Python。解压后的文件夹请不要移动。有新模型时运行 `update_model.bat` 即可更新,`uninstall.bat` 用于卸载。如果 Windows 防火墙询问是否允许 Python,保持阻止即可:本MOD只在本机(127.0.0.1)内与AI通信。需要 Windows、游戏 v0.115.0 和约5GB可用空间;有 NVIDIA 显卡时会自动使用。
 
