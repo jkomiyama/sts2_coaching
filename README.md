@@ -12,6 +12,8 @@
 
 このMODは最小限の機能しかありません。自分の使い方に合わせて、自由に改造することをおすすめします。改造したMODの配布も歓迎です。
 
+AIモデル（更新番号 `80312`）をFigshareで公開しています。DOI [10.6084/m9.figshare.35510521.v1](https://doi.org/10.6084/m9.figshare.35510521.v1)
+
 ## AIの強さ
 
 AIが自分でプレイしたときの勝率です。各マス1,024戦、合わせて12,288戦で、かっこ内は95%信頼区間です。
@@ -128,6 +130,8 @@ Play the game yourself and see what an AI would do. The AI is the EMA model of a
 
 The mod has only the bare minimum of features: you are encouraged to modify it to suit your own use, and to share your modified versions.
 
+The AI model (update `80312`) is available on Figshare under DOI [10.6084/m9.figshare.35510521.v1](https://doi.org/10.6084/m9.figshare.35510521.v1).
+
 We recommend asking an AI agent such as Codex, "How do I install https://github.com/jkomiyama/sts2_coaching as a mod? Please back up my save files before installing the mod." It can walk you through the steps and run them for you.
 
 **Easy install:** download `Sts2Coach-…zip` from [Releases](https://github.com/jkomiyama/sts2_coaching/releases) and unzip it anywhere; close the game and double-click `install.bat`. It downloads the AI's runtime (PyTorch) and the model (about 1 GB) and puts the mod into the game; no .NET SDK or Python is needed. Leave the folder where it is. `update_model.bat` fetches a newer model when there is one, `uninstall.bat` takes the mod out. If the Windows firewall asks about Python, you can leave it blocked: the coach talks to its AI on this PC only (127.0.0.1). Needs Windows, the game at v0.115.0 and about 5 GB of free space; an NVIDIA GPU is used if there is one.
@@ -168,6 +172,8 @@ This repository is under the [MIT License](LICENSE). You are free to modify and 
 自己玩游戏,同时看到AI会怎么选。AI是强化学习训练的EMA模型(最终的36层网络,约1.27亿参数),用全部六个角色在A10和Dread模式下训练。本MOD只显示建议,不会替你点击。
 
 本MOD只有最基本的功能,欢迎根据自己的需要自由修改,也欢迎发布修改后的MOD。
+
+AI 模型（更新编号 `80312`）已在 Figshare 上公开，DOI 为 [10.6084/m9.figshare.35510521.v1](https://doi.org/10.6084/m9.figshare.35510521.v1)。
 
 建议这样问 Codex 等 AI 智能体：“如何将 https://github.com/jkomiyama/sts2_coaching 作为 MOD 安装？请在安装 MOD 前帮我备份游戏存档。”它可以为你说明安装步骤，也可以直接帮你执行。
 
