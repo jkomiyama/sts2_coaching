@@ -34,6 +34,8 @@ Codex などのAIエージェントに「https://github.com/jkomiyama/sts2_coach
 
 ### かんたん導入(おすすめ)
 
+#### Windows
+
 必要なもの: Windows、ゲーム本体 v0.115.0、インターネット接続、空き容量 約5GB。.NET SDK や Python は要りません。NVIDIAのGPUがあれば使い、なければCPUで動きます。
 
 1. [Releases](https://github.com/jkomiyama/sts2_coaching/releases) から `Sts2Coach-…zip` をダウンロードし、好きな場所に展開します。
@@ -44,7 +46,21 @@ Codex などのAIエージェントに「https://github.com/jkomiyama/sts2_coach
 
 展開したフォルダーはAIが使うので、消したり動かしたりしないでください(動かしたら `install.bat` をもう一度実行します)。外すときは `uninstall.bat` です。
 
+#### Mac
+
+必要なもの: Apple シリコン(M1以降)のMac、Steam版のゲーム本体 v0.115.0、インターネット接続、空き容量 約3GB。.NET SDK や Python は要りません。AIはCPUで動きます。
+
+1. [Releases](https://github.com/jkomiyama/sts2_coaching/releases) から `Sts2Coach-…-macos-arm64.zip` をダウンロードして展開します。
+2. ゲームを閉じて「ターミナル」を開き、`bash ` と入力してから(最後に空白)、展開したフォルダーの `install.sh` をウインドウにドラッグして Return を押します。`--language jpn` と、ゲームが見つからないときの `--game "ゲームのフォルダー"` を付けられます。
+3. 普通にゲームを起動します。MODを読み込むか聞かれたら許可してください。
+
+書き込む場所は、ゲームの `SlayTheSpire2.app/Contents/MacOS/mods/Sts2Coach` と `~/Library/Application Support/Sts2Coach` だけです。AIは後者にコピーされるので、展開したフォルダーは動かしてもかまいません。外すときは `bash uninstall.sh` です(設定と記録も消すなら `--purge`)。
+
+アプリの中にファイルを置くので、`codesign --verify` はゲームの署名を不正と報告します(ゲームは起動し、外せば元に戻ります)。ゲームの更新や修復のあとにMODが消えていたら、`install.sh` をもう一度実行してください。
+
 ### 開発者向け(ソースから)
+
+#### Windows
 
 必要なもの: 上に加えて .NET 9 SDK、Python 3.12(または [uv](https://docs.astral.sh/uv/))。PowerShellで、このフォルダーから順に実行します。
 
@@ -57,6 +73,17 @@ powershell -ExecutionPolicy Bypass -File scripts\install.ps1 -Language jpn      
 
 あとは普通にゲームを起動します。AIはゲームと一緒に起動し、一緒に終了します。このフォルダーはMODが使うので、動かしたら `install.ps1` をもう一度実行してください。外すときは `install.ps1 -Uninstall` です。
 
+#### Mac
+
+必要なもの: 上の「Mac」に加えて .NET 9 SDK。このフォルダーから順に実行します。
+
+```bash
+bash scripts/macos/build.sh                # MODのビルド
+bash install.sh --language jpn             # Python環境、モデル(約1GB)、ゲームへの導入
+```
+
+#### キー(Windows・Mac共通)
+
 | キー | 動作 |
 |---|---|
 | F6 | カードやボタンの上の表示を切り替える |
@@ -64,21 +91,25 @@ powershell -ExecutionPolicy Bypass -File scripts\install.ps1 -Language jpn      
 | F9 | 隠した助言を今だけ見る |
 | F8 | パネルを隠す・戻す |
 
+Macでは、キーボードの設定によっては `fn` と一緒に押します。
+
 パネルはドラッグで動かせます。言語は右上のメニューで変わります。`Auto` はゲームの言語に合わせます。カードや敵の名前は、いつもゲームの言語で出ます。
 
 ### モデルの更新
 
-`update_model.bat`(ソースからなら `scripts\fetch_model.ps1`)を実行すると、公開しているモデルが新しくなっていれば取り直します。ゲームは開いたままでよく、次の起動から新しいモデルを使います。ダウンロード先は GitHub 上の `model_source.json` で管理しているので、リンクが変わっても配布し直す必要はありません。新しいモデルが今のコードで読めない(ネットワークの作りが変わった)ときは今のモデルを残し、新しいリリースのダウンロードを案内します。`-ModelUrl` と `-InfoUrl` で別のリンクも指定できます。学習サーバーから直接取るときは `-Server root@<アドレス> -Port <ポート> -Folder <チェックポイントのフォルダー>` を付けます(次からは引数なしで同じサーバーから取ります)。サイズと読み込みを確かめてから置き換えるので、壊れたファイルや読めないモデルのときは、今のモデルが残ります。
+**Windows:** `update_model.bat`(ソースからなら `scripts\fetch_model.ps1`)を実行すると、公開しているモデルが新しくなっていれば取り直します。ゲームは開いたままでよく、次の起動から新しいモデルを使います。ダウンロード先は GitHub 上の `model_source.json` で管理しているので、リンクが変わっても配布し直す必要はありません。新しいモデルが今のコードで読めない(ネットワークの作りが変わった)ときは今のモデルを残し、新しいリリースのダウンロードを案内します。`-ModelUrl` と `-InfoUrl` で別のリンクも指定できます。学習サーバーから直接取るときは `-Server root@<アドレス> -Port <ポート> -Folder <チェックポイントのフォルダー>` を付けます(次からは引数なしで同じサーバーから取ります)。サイズと読み込みを確かめてから置き換えるので、壊れたファイルや読めないモデルのときは、今のモデルが残ります。
+
+**Mac:** `bash update.sh` を実行します。公開リンクからの取得と、置き換える前の確認はWindowsと同じです。
 
 ### リリースとモデル更新(配布する人向け)
 
-- `scripts\make_release.ps1` で `dist\release\Sts2Coach-<MODの版>-game<ゲームの版>.zip` ができます。これを GitHub Releases に載せます。DLLはゲームの版に合わせてビルドされるので、ゲームが更新されたら作り直して新しいリリースを出します。
-- モデルだけを新しくするときは、Dropbox の同じファイル(`coach-latest-ema.pt` と `.json`)を上書きします。共有リンクはそのままなので、利用者は `update_model.bat` で受け取れます。リンクが変わったら `model_source.json` を書き換えてプッシュします。
+- **Windows:** `scripts\make_release.ps1` で `dist\release\Sts2Coach-<MODの版>-game<ゲームの版>.zip` ができます。**Mac:** `bash scripts/macos/make_release.sh` で、同じ場所に `Sts2Coach-<MODの版>-game<ゲームの版>-macos-arm64.zip` ができます。これを GitHub Releases に載せます。DLLはゲームの版に合わせてビルドされるので、ゲームが更新されたら作り直して新しいリリースを出します。
+- モデルだけを新しくするときは、Dropbox の同じファイル(`coach-latest-ema.pt` と `.json`)を上書きします。共有リンクはそのままなので、利用者は `update_model.bat`(Macは `update.sh`)で受け取れます。リンクが変わったら `model_source.json` を書き換えてプッシュします。
 - ネットワークの作りが変わったモデルは、`server` のコードを合わせたうえで新しいリリースとして出します。
 
 ### 設定と記録
 
-`%LOCALAPPDATA%\Sts2Coach` にあります。
+**Windows:** `%LOCALAPPDATA%\Sts2Coach`、**Mac:** `~/Library/Application Support/Sts2Coach` にあります。
 
 - `Sts2Coach.config.json`: 言語、キー、表示する手の数、パネルの大きさ(`hud_scale`)、`device`(`auto`、`cuda:0`、`cpu` など)
 - `decisions-日付.jsonl`: すべての選択と、あなたの手、AIの上位5手
@@ -106,10 +137,22 @@ powershell -ExecutionPolicy Bypass -File scripts\install.ps1 -Language jpn      
 
 ### テスト
 
+**Windows:**
+
 ```powershell
 .venv\Scripts\python tests\server_check.py                                # サーバーだけ
 scripts\build.ps1 -Test; .venv\Scripts\python tests\play_in_game.py C:\sts2-test   # 実ゲーム
 .venv\Scripts\python tests\encoder_parity.py <学習用リポジトリ> <SpireHost.exeのフォルダ> <結果のフォルダ>   # 入力の照合
+```
+
+**Mac:**
+
+```bash
+bash scripts/macos/build.sh --test
+uv venv --python 3.12 .venv && uv pip install -p .venv/bin/python -r scripts/requirements.txt
+python3 tests/macos/test_scripts.py                       # 導入・更新・削除のスクリプト(仮のフォルダーだけを使う)
+.venv/bin/python tests/server_check.py                    # サーバーだけ(models/ にモデルが必要)
+.venv/bin/python tests/play_in_game.py ~/sts2-test        # 実ゲーム
 ```
 
 `play_in_game.py` は、ゲームのコピー(約3GB)をSteamなし・別のセーブ領域で動かします。テスト専用の自動操作MODが実際のボタンで手を指し、コーチがその手を正しく認識したかを照合します。普段のゲームとセーブには触れません。
@@ -134,6 +177,8 @@ The AI model (update `80312`) is available on Figshare under DOI [10.6084/m9.fig
 
 We recommend asking an AI agent such as Codex, "How do I install https://github.com/jkomiyama/sts2_coaching as a mod? Please back up my save files before installing the mod." It can walk you through the steps and run them for you.
 
+### Windows
+
 **Easy install:** download `Sts2Coach-…zip` from [Releases](https://github.com/jkomiyama/sts2_coaching/releases) and unzip it anywhere; close the game and double-click `install.bat`. It downloads the AI's runtime (PyTorch) and the model (about 1 GB) and puts the mod into the game; no .NET SDK or Python is needed. Leave the folder where it is. `update_model.bat` fetches a newer model when there is one, `uninstall.bat` takes the mod out. If the Windows firewall asks about Python, you can leave it blocked: the coach talks to its AI on this PC only (127.0.0.1). Needs Windows, the game at v0.115.0 and about 5 GB of free space; an NVIDIA GPU is used if there is one.
 
 **From the source** (needs also the .NET 9 SDK and Python 3.12 or uv): run these in PowerShell from this folder, each with `powershell -ExecutionPolicy Bypass -File`:
@@ -143,7 +188,17 @@ We recommend asking an AI agent such as Codex, "How do I install https://github.
 3. `scripts\build.ps1`
 4. `scripts\install.ps1` (`-Uninstall` takes the mod out again)
 
-F6 badges, F7 "think first" (advice stays hidden until you have moved), F9 show it now, F8 hide the panel. The panel can be dragged, and its menu has the game's 17 languages. A percentage is how often the AI would choose that move, not the move's chance of winning. The AI does not look ahead (no search): it picks a move from one pass of the network over the current board, so it answers fast but can miss long exact lines.
+### Mac
+
+**Easy install:** download `Sts2Coach-…-macos-arm64.zip` from [Releases](https://github.com/jkomiyama/sts2_coaching/releases) and unzip it; close the game, open Terminal, type `bash ` (with the space), drag `install.sh` from the unzipped folder into the window and press Return. It downloads the AI's runtime and the model and puts the mod into the game; no .NET SDK or Python is needed. It takes `--language jpn` (or `eng`, `zhs`, ...) and, if the game is not found, `--game "folder of the game"`. `bash update.sh` fetches a newer model when there is one, `bash uninstall.sh` takes the mod out (`--purge` also removes your settings and logs). Needs Apple silicon (M1 or later), the Steam game at v0.115.0 and about 3 GB of free space; the AI runs on the CPU.
+
+It writes only to the game's `SlayTheSpire2.app/Contents/MacOS/mods/Sts2Coach` and to `~/Library/Application Support/Sts2Coach`. Because the mod's files are inside the app, `codesign --verify` calls the game's signature invalid; the game still starts, and removing the mod restores it. If the mod is gone after an update or repair of the game, run `install.sh` again.
+
+**From the source** (also needs the .NET 9 SDK), in this folder: `bash scripts/macos/build.sh`, then `bash install.sh`.
+
+### Keys and advice
+
+F6 badges, F7 "think first" (advice stays hidden until you have moved), F9 show it now, F8 hide the panel (on a Mac, with `fn` if your keyboard is set so). The panel can be dragged, and its menu has the game's 17 languages. A percentage is how often the AI would choose that move, not the move's chance of winning. The AI does not look ahead (no search): it picks a move from one pass of the network over the current board, so it answers fast but can miss long exact lines.
 
 ### Strength of the AI
 
@@ -177,6 +232,8 @@ AI 模型（更新编号 `80312`）已在 Figshare 上公开，DOI 为 [10.6084/
 
 建议这样问 Codex 等 AI 智能体：“如何将 https://github.com/jkomiyama/sts2_coaching 作为 MOD 安装？请在安装 MOD 前帮我备份游戏存档。”它可以为你说明安装步骤，也可以直接帮你执行。
 
+### Windows
+
 **简易安装:** 从 [Releases](https://github.com/jkomiyama/sts2_coaching/releases) 下载 `Sts2Coach-…zip` 并解压到任意位置;关闭游戏后双击 `install.bat`。它会自动下载AI的运行环境(PyTorch)和模型(约1GB)并把MOD装进游戏,不需要 .NET SDK 或 Python。解压后的文件夹请不要移动。有新模型时运行 `update_model.bat` 即可更新,`uninstall.bat` 用于卸载。如果 Windows 防火墙询问是否允许 Python,保持阻止即可:本MOD只在本机(127.0.0.1)内与AI通信。需要 Windows、游戏 v0.115.0 和约5GB可用空间;有 NVIDIA 显卡时会自动使用。
 
 **从源码安装**(另需 .NET 9 SDK,以及 Python 3.12 或 uv):在本文件夹中用 PowerShell 依次运行(每条前加 `powershell -ExecutionPolicy Bypass -File`):
@@ -186,7 +243,17 @@ AI 模型（更新编号 `80312`）已在 Figshare 上公开，DOI 为 [10.6084/
 3. `scripts\build.ps1`
 4. `scripts\install.ps1 -Language zhs`(加 `-Uninstall` 可卸载)
 
-F6 切换标记,F7“先思考”(自己行动之前隐藏建议),F9 立即显示建议,F8 隐藏面板。面板可以拖动,右上角的菜单可以切换游戏支持的17种语言。百分比表示AI选择这一步的概率,不是这一步的胜率。AI不做前瞻搜索:只把当前局面送入网络一次就选出一步,因此响应很快,但不擅长需要精确计算长手顺的局面。
+### Mac
+
+**简易安装:** 从 [Releases](https://github.com/jkomiyama/sts2_coaching/releases) 下载 `Sts2Coach-…-macos-arm64.zip` 并解压;关闭游戏,打开“终端”,输入 `bash `(末尾有空格),把解压后文件夹中的 `install.sh` 拖入窗口,然后按回车。它会自动下载AI的运行环境和模型并把MOD装进游戏,不需要 .NET SDK 或 Python。可以加 `--language zhs`;找不到游戏时加 `--game "游戏文件夹"`。有新模型时运行 `bash update.sh` 即可更新,`bash uninstall.sh` 用于卸载(加 `--purge` 会同时删除设置和记录)。需要 Apple 芯片(M1 或更新)、Steam 版游戏 v0.115.0 和约3GB可用空间;AI在CPU上运行。
+
+只会写入游戏的 `SlayTheSpire2.app/Contents/MacOS/mods/Sts2Coach` 和 `~/Library/Application Support/Sts2Coach`。由于MOD的文件位于应用内部,`codesign --verify` 会报告游戏签名无效;游戏仍可启动,卸载后即恢复。如果游戏更新或修复后MOD消失,请重新运行 `install.sh`。
+
+**从源码安装**(另需 .NET 9 SDK):在本文件夹中依次运行 `bash scripts/macos/build.sh` 和 `bash install.sh`。
+
+### 按键与建议
+
+F6 切换标记,F7“先思考”(自己行动之前隐藏建议),F9 立即显示建议,F8 隐藏面板(在Mac上,视键盘设置可能需要同时按 `fn`)。面板可以拖动,右上角的菜单可以切换游戏支持的17种语言。百分比表示AI选择这一步的概率,不是这一步的胜率。AI不做前瞻搜索:只把当前局面送入网络一次就选出一步,因此响应很快,但不擅长需要精确计算长手顺的局面。
 
 ### AI的强度
 
