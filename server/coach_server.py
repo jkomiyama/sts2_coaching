@@ -25,7 +25,8 @@ def end_with(pid: int) -> None:
         h = k.OpenProcess(0x00100000, False, pid)   # SYNCHRONIZE
         if h: k.WaitForSingleObject(ctypes.c_void_p(h), 0xFFFFFFFF)
     else:
-        while True:
+        child = os.getppid() == pid   # (started by the mod: an ended game can stay visible as a zombie, but its children get a new parent)
+        while not child or os.getppid() == pid:
             try: os.kill(pid, 0)
             except OSError: break
             time.sleep(1)
