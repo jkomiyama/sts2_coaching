@@ -9,6 +9,11 @@ import argparse, collections, json, os, pathlib, shutil, subprocess, sys, time
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 GAME = pathlib.Path(r"C:\Program Files (x86)\Steam\steamapps\common\Slay the Spire 2")
+EXE = "SlayTheSpire2.exe"   # the mods folder is next to it
+MAC = sys.platform == "darwin"
+if MAC:
+    GAME = pathlib.Path.home() / "Library/Application Support/Steam/steamapps/common/Slay the Spire 2"
+    EXE = "SlayTheSpire2.app/Contents/MacOS/Slay the Spire 2"
 
 
 def install(mods, others=()):
@@ -26,14 +31,15 @@ def install(mods, others=()):
 
 def prepare(work, args):
     game = work / "game"
-    if not (game / "SlayTheSpire2.exe").exists():
+    if not (game / EXE).exists():
         print("copying the game ...", flush=True)
         shutil.copytree(args.game, game, ignore=shutil.ignore_patterns("mods"), dirs_exist_ok=True)
-    if not args.installed: install(game / "mods", args.with_mods)
+    if not args.installed: install((game / EXE).parent / "mods", args.with_mods)
     out = work / "out" / args.name
     shutil.rmtree(out, ignore_errors=True)
     out.mkdir(parents=True)
     data = out / "appdata"
+    if MAC: data = out / "home/Library/Application Support"
     account = data / "SlayTheSpire2" / "default" / "1"
     account.mkdir(parents=True)
     w, h = map(int, args.window.split("x"))
@@ -120,7 +126,12 @@ def main():
     env = {**os.environ, "APPDATA": str(data), "STS2_COACH_DATA": str(coach_data), "STS2_COACH_TEST": str(out / "plan.json")}
     n = len(json.loads((out / "plan.json").read_text(encoding="utf-8"))["runs"])
     t = time.time()
-    proc = subprocess.Popen([str(game / "SlayTheSpire2.exe"), "--force-steam=off"], cwd=game, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    command = [str(game / EXE), "--force-steam=off"]
+    if MAC:   # The game finds its data folder through HOME; the sandbox makes sure that the player's own saves and game stay as they are.
+        env["HOME"] = str(out / "home")
+        real = [pathlib.Path.home() / "Library/Application Support/SlayTheSpire2", GAME]
+        command = ["sandbox-exec", "-p", "(version 1)(allow default)" + "".join(f'(deny file-write* (subpath "{r}"))' for r in real)] + command
+    proc = subprocess.Popen(command, cwd=game, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     try:
         code = proc.wait(150 + n * (args.seconds + 30))
     except (subprocess.TimeoutExpired, KeyboardInterrupt):

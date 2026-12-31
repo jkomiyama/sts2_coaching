@@ -301,9 +301,10 @@ namespace CoachTest
             await Wait(0.3);
             Vector2 from = panel.Position, grip = from + new Vector2(60, 70);
             Viewport view = panel.GetViewport();
-            view.PushInput(new InputEventMouseButton { ButtonIndex = MouseButton.Left, Pressed = true, Position = grip, GlobalPosition = grip });
-            view.PushInput(new InputEventMouseMotion { Position = grip + new Vector2(-700, 60), GlobalPosition = grip + new Vector2(-700, 60), ButtonMask = MouseButtonMask.Left });
-            view.PushInput(new InputEventMouseButton { ButtonIndex = MouseButton.Left, Pressed = false, Position = grip + new Vector2(-700, 60), GlobalPosition = grip + new Vector2(-700, 60) });
+            bool local = OperatingSystem.IsMacOS();   // (there the window's size differs from the game's)
+            view.PushInput(new InputEventMouseButton { ButtonIndex = MouseButton.Left, Pressed = true, Position = grip, GlobalPosition = grip }, local);
+            view.PushInput(new InputEventMouseMotion { Position = grip + new Vector2(-700, 60), GlobalPosition = grip + new Vector2(-700, 60), ButtonMask = MouseButtonMask.Left }, local);
+            view.PushInput(new InputEventMouseButton { ButtonIndex = MouseButton.Left, Pressed = false, Position = grip + new Vector2(-700, 60), GlobalPosition = grip + new Vector2(-700, 60) }, local);
             await Wait(0.3);
             Say("dragged", new JsonObject { ["from"] = from.ToString(), ["to"] = panel.Position.ToString(), ["saved"] = $"{Coach._cfg.HudX}, {Coach._cfg.HudY}", ["events_in_game"] = InputLog.Events.Count });
             Shot("dragged");

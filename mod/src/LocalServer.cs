@@ -43,6 +43,7 @@ public sealed class LocalServer
         {
             string script = Path.Combine(_dir, "server", "coach_server.py");
             string python = _cfg.Python.Length > 0 ? _cfg.Python : Path.Combine(_dir, ".venv", "Scripts", "python.exe");
+            if (OperatingSystem.IsMacOS() && _cfg.Python.Length == 0) python = Path.Combine(_dir, ".venv", "bin", "python");
             if (_dir.Length == 0 || !File.Exists(script) || !File.Exists(python))
             {
                 Log.Error($"the AI's files were not found: {script}, {python}");
@@ -53,8 +54,11 @@ public sealed class LocalServer
             {
                 string[] args = { "-u", script, "--port", Port.ToString(), "--device", _cfg.Device, "--parent-pid", System.Environment.ProcessId.ToString(), "--log", Path.Combine(_dataDir, "server.log") };
                 DateTime t = DateTime.UtcNow;
-                using var p = Win32ProcessLauncher.Launch(python, args, _dir,
-                    new Dictionary<string, string?> { ["PYTHONUTF8"] = "1" }, new[] { "SENTRY_GODOT_LIB_PATH", "PYTHONHOME", "PYTHONPATH" });
+                Dictionary<string, string?> env = new() { ["PYTHONUTF8"] = "1" };
+                string[] envRemove = { "SENTRY_GODOT_LIB_PATH", "PYTHONHOME", "PYTHONPATH" };
+                using ServerProcess p = OperatingSystem.IsMacOS()
+                    ? new(MacProcessLauncher.Launch(python, args, _dir, env, envRemove))
+                    : new(Win32ProcessLauncher.Launch(python, args, _dir, env, envRemove));
                 Log.Info($"started the AI: process {p.Id}, port {Port}, device {_cfg.Device}, {_dir}");
                 Thread drain = new(() => { try { while (p.StdOut.ReadLine() != null) { } } catch (Exception e) when (e is IOException or ObjectDisposedException) { } }) { IsBackground = true };
                 drain.Start();

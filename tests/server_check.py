@@ -34,7 +34,7 @@ try:
     bad = c.infer(1, "g", b"x"); print(bad); assert not bad["ok"]
     bad = c.call({"op": "what"}); print(bad); assert not bad["ok"]
     second = subprocess.run(server, capture_output=True, text=True, timeout=30); print("a second server on the port: exit", second.returncode); assert second.returncode == 3
-    assert c.hello()["ok"]; game.kill(); print("the game ended: server exit", p.wait(10)); assert p.returncode == 0
+    assert c.hello()["ok"]; game.kill(); game.wait(); print("the game ended: server exit", p.wait(10)); assert p.returncode == 0
     print("PASS")
 finally:
     game.kill(); p.kill()
