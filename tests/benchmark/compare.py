@@ -112,7 +112,11 @@ def worker(index, args, conn, jobs, taken):
     def submit():
         try:
             while True:
-                items = [pending.get()]
+                first_item = pending.get()
+                if first_item is None:
+                    conn.send(None)
+                    return
+                items = [first_item]
                 while not pending.empty():
                     items.append(pending.get())
                 ids, flags, samples = zip(*items)
@@ -122,8 +126,8 @@ def worker(index, args, conn, jobs, taken):
 
     def receive():
         try:
-            while True:
-                for i, result in zip(*conn.recv()):
+            while (reply := conn.recv()) is not None:
+                for i, result in zip(*reply):
                     slots[i].answer = result
                     slots[i].ready.set()
         except (EOFError, OSError):
@@ -249,8 +253,9 @@ def worker(index, args, conn, jobs, taken):
             for p in hosts:
                 kill(p)
 
-    for fn in (submit, receive):
-        threading.Thread(target=fn, daemon=True).start()
+    io_threads = [threading.Thread(target=fn, daemon=True) for fn in (submit, receive)]
+    for th in io_threads:
+        th.start()
     threads = [threading.Thread(target=play, args=(i,)) for i in range(args.hosts // args.workers)]
     for th in threads:
         th.start()
@@ -259,6 +264,11 @@ def worker(index, args, conn, jobs, taken):
         th.join()
     log.close()
     err.close()
+    # Every game has received its last evaluation. Exchange an explicit stop
+    # message so a successful close cannot look like a lost GPU process.
+    pending.put(None)
+    for th in io_threads:
+        th.join()
     conn.close()
 
 
@@ -322,7 +332,11 @@ def run_gpu(args, jobs):
         while conns or flight or buf:
             for c in wait(conns, timeout=0 if flight or buf else .1) if conns else []:
                 try:
-                    buf.append((c, *c.recv()))
+                    request = c.recv()
+                    if request is None:
+                        c.send(None)
+                        continue
+                    buf.append((c, *request))
                     since = since or time.monotonic()
                 except (EOFError, OSError):
                     conns.remove(c)
