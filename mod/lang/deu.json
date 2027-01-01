@@ -1,4 +1,12 @@
 {
+ "lookahead": "Vorausschau",
+ "search_off": "Aus",
+ "search_boss": "Nur Bosse",
+ "search_elite": "Bosse und Elitegegner",
+ "search_all": "Alle Gegner",
+ "searching": "Berechne Züge…",
+ "search_done": "{0} Simulationen · % vor der Suche",
+ "search_fallback": "Keine Vorausschau möglich. Standardtipps aktiv.",
  "title": "KI-Coach",
  "win": "Siegchance {0}%",
  "hp_after": "LP nach dem Kampf {0}%",

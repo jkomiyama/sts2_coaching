@@ -2,6 +2,7 @@
 #   -Language auto|eng|jpn|zhs|zht|kor|deu|fra|ita|spa|esp|ptb|rus|pol|tur|tha|ind|ara   the coach's language (the menu in its panel changes it, too)
 param([string]$Game = '', [string]$Language = '', [switch]$Uninstall)
 . "$PSScriptRoot\common.ps1"
+. "$PSScriptRoot\search.ps1"
 $Game = Find-Game $Game
 $mod = Join-Path $Game 'mods\Sts2Coach'
 if (Get-Process SlayTheSpire2 -ErrorAction SilentlyContinue | Where-Object { -not $_.Path -or $_.Path.StartsWith($Game, 'OrdinalIgnoreCase') }) { throw 'Close the game first.' }
@@ -11,7 +12,10 @@ if ($Uninstall) {
     return
 }
 $dist = Join-Path $Root 'dist\Sts2Coach'
-if (-not (Test-Path "$dist\Sts2Coach.dll")) { & "$PSScriptRoot\build.ps1" -Game $Game }
+if (-not (Test-Path "$dist\Sts2Coach.dll") -or -not (Test-Path "$Root\dist\search\SpireHost.exe")) {
+    & "$PSScriptRoot\build.ps1" -Game $Game
+}
+Set-SearchGame $Game
 if (-not (Test-Path "$Root\.venv\Scripts\python.exe")) { throw 'The Python environment is missing: run scripts\setup.ps1 first.' }
 if (-not (Test-Path "$Root\models\coach-latest-ema.pt")) { throw 'The model is missing: run scripts\fetch_model.ps1 first.' }
 if ($Language) {

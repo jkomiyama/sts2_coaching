@@ -1,4 +1,12 @@
 {
+ "lookahead": "预判",
+ "search_off": "关闭",
+ "search_boss": "仅首领",
+ "search_elite": "首领和精英",
+ "search_all": "所有敌人",
+ "searching": "正在预判…",
+ "search_done": "模拟 {0} 次 · 百分比为搜索前概率",
+ "search_fallback": "无法预判，显示常规建议",
  "title": "AI教练",
  "win": "胜率 {0}%",
  "hp_after": "战后生命 {0}%",

@@ -1,4 +1,12 @@
 {
+ "lookahead": "先読み",
+ "search_off": "オフ",
+ "search_boss": "ボスのみ",
+ "search_elite": "ボスとエリート",
+ "search_all": "全部の敵",
+ "searching": "先読み中…",
+ "search_done": "先読み {0} 回 · ％は探索前の確率",
+ "search_fallback": "先読みできないため通常の助言を表示",
  "title": "AIコーチ",
  "win": "勝率 {0}%",
  "hp_after": "戦闘後のHP {0}%",

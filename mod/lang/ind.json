@@ -1,4 +1,12 @@
 {
+ "lookahead": "Prediksi",
+ "search_off": "Nonaktif",
+ "search_boss": "Hanya bos",
+ "search_elite": "Bos dan elite",
+ "search_all": "Semua musuh",
+ "searching": "Menyimulasikan…",
+ "search_done": "{0} simulasi · % sebelum pencarian",
+ "search_fallback": "Prediksi tidak tersedia. Saran standar.",
  "title": "Pelatih AI",
  "win": "Menang {0}%",
  "hp_after": "HP setelah bertarung {0}%",

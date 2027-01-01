@@ -1,4 +1,12 @@
 {
+ "lookahead": "Lookahead",
+ "search_off": "Off",
+ "search_boss": "Bosses only",
+ "search_elite": "Bosses and elites",
+ "search_all": "All enemies",
+ "searching": "Looking ahead…",
+ "search_done": "{0} simulations · % before search",
+ "search_fallback": "Lookahead unavailable. Showing standard advice.",
  "title": "AI Coach",
  "win": "Win {0}%",
  "hp_after": "HP after fight {0}%",

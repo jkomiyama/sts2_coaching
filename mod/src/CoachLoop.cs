@@ -57,6 +57,9 @@ public sealed class CoachLoop
     private readonly string _gameVersion;
     private readonly Scanner _scanner;
     private readonly CoachClient _client;
+    private readonly CombatSearch _search = new();
+    private bool _searching;
+    private string _searchStatus = "";
     private readonly Key _badgesKey, _thinkKey, _hideKey, _revealKey;
     private readonly HashSet<Key> _down = new();
     private readonly string _session = Guid.NewGuid().ToString("N")[..8];
@@ -123,6 +126,14 @@ public sealed class CoachLoop
             Moved = p => { (_cfg.HudX, _cfg.HudY) = (p.X, p.Y); _cfg.Save(); },
             Folded = f => { _cfg.HudFolded = f; _cfg.Save(); },
             LanguageChosen = l => { _cfg.Language = l; _cfg.Save(); _rebuild = true; },   // (not inside the menu's own signal)
+            SearchChosen = mode =>
+            {
+                _cfg.Lookahead = mode;
+                _cfg.Save();
+                // Keep map/reward navigation intact when changing the scope between fights.
+                if (_state == ScanState.Ask && !_peek && _kind is DecisionKind.Combat or DecisionKind.CardSelect)
+                    _rebuild = true;
+            },
         };
         _hud.SetModel(_model);
         _marks = new Highlighter(_root, _cfg.HudScale) { Enabled = _cfg.Badges };
@@ -261,6 +272,19 @@ public sealed class CoachLoop
         }
         _shown = serial;
         List<Move> ranked = Merge((JsonArray)reply["actions"]!);
+        if (reply["search"] is JsonObject details)
+        {
+            string status = (string)details["status"]!;
+            Log.Info($"lookahead {serial}: {details.ToJsonString()}");
+            if (status == "ok")
+            {
+                int best = (int)details["best"]!;
+                ranked = ranked.OrderByDescending(m => m.Rows.Contains(best)).ToList();
+                _searchStatus = Texts.Get("search_done", (int)details["visits"]!);
+            }
+            else if (status == "fallback") _searchStatus = Texts.Get("search_fallback");
+        }
+        else if (_searching) _searchStatus = Texts.Get("search_fallback");
         if (_state == ScanState.Ask && !_peek && _asked != null) (_asked.Moves, _asked.Reply) = (ranked, reply);
         _moves = ForDisplay(ranked, _actions);
         _hud.SetNumbers((double?)reply["pwin"], (double?)reply["hp"], (double?)reply["floors"]);
@@ -327,7 +351,9 @@ public sealed class CoachLoop
         _busySince = -1;
         Decision d = r.Decision;
         bool ask = r.State == ScanState.Ask;
-        bool peek = d.Kind == DecisionKind.Map && !LeftRewards() && (r.MapPeek || (_asked != null && _asked.Kind != DecisionKind.Map && InputLog.Events.Count == 0));
+        // At the start of a new act the old rewards may still be fading out underneath.
+        bool peek = d.Kind == DecisionKind.Map && d.Episode.Run.VisitedMapCoords.Count != 0 &&
+            !LeftRewards() && (r.MapPeek || (_asked != null && _asked.Kind != DecisionKind.Map && InputLog.Events.Count == 0));
         int step = _again && ask && !peek && _step > 0 ? _step : _step + 1;
         byte[] frame = _frames.Encode(d, _episode, step, _auto);
         ulong hash = FrameSource.ContentHash(frame);
@@ -386,6 +412,9 @@ public sealed class CoachLoop
         }
         else if (r.State == ScanState.Auto && !r.UiOnly && !peek) _auto++;
         req.Header["peek"] = !next;
+        _searchStatus = "";
+        _searching = ask && !peek && _search.Prepare(req.Header, d, _cfg.Lookahead, hash);
+        if (_searching) req.Header["groups"] = JsonSerializer.SerializeToNode(_faces.Select(face => _faces.IndexOf(face)));
         if (_cfg.DumpFrames)
         {
             string dir = Path.Combine(Log.Dir, "frames", _session + "-" + _episode);
@@ -431,8 +460,8 @@ public sealed class CoachLoop
         List<Move>? moves = _shown == _serial ? _moves : null;
         if (moves == null)
         {
-            _hud.SetStatus(trouble.Length > 0 ? trouble : Texts.Get("thinking"), bad);
-            if (trouble.Length > 0) _hud.SetRows(Array.Empty<HudRow>());   // (else the last list stays for the instant the AI needs)
+            _hud.SetStatus(trouble.Length > 0 ? trouble : Texts.Get(_searching ? "searching" : "thinking"), bad);
+            if (_searching || trouble.Length > 0) _hud.SetRows(Array.Empty<HudRow>());
             return;
         }
         _marks.Clear();
@@ -444,7 +473,7 @@ public sealed class CoachLoop
             return;
         }
         _hud.SetRows(moves.Take(_cfg.RowCount).Select((m, i) => new HudRow(m.Label + (m.Rows.Count > 1 ? " ×" + m.Rows.Count : ""), m.Prob, i == 0)).ToList());
-        _hud.SetStatus(trouble.Length > 0 ? trouble : _frames.VersionWarning.Length > 0 ? Texts.Get("version", _frames.Vocab.GameVersion, _gameVersion) : "", bad);
+        _hud.SetStatus(trouble.Length > 0 ? trouble : _frames.VersionWarning.Length > 0 ? Texts.Get("version", _frames.Vocab.GameVersion, _gameVersion) : _searchStatus, bad);
         _marked = true;
         Mark();
     }
@@ -481,6 +510,7 @@ public sealed class CoachLoop
         string inputs = string.Join("; ", InputLog.Events);
         InputLog.Events.Clear();
         (_prevAction, _prevStep) = (move, move >= 0 ? a.Step : -1);
+        if (move >= 0) _search.Record(move);
         Log.Info(move >= 0 ? $"step {a.Step}: the player's move is {a.Labels[move]}" : $"step {a.Step} {a.Kind}: the player's move was not recognized ({inputs})");
         if (move >= 0) Judge(a, move);
         if (_cfg.LogDecisions) Record(a, move);
@@ -558,6 +588,7 @@ public sealed class CoachLoop
             ["you"] = move >= 0 ? a.Labels[move] : null, ["ai"] = top,
             ["same"] = move >= 0 && a.Moves is { Count: > 0 } ? a.Moves[0].Rows.Contains(move) : null, ["win"] = a.Reply?["pwin"]?.DeepClone(),
         };
+        if (a.Reply?["search"] is JsonObject search) line["search"] = search.DeepClone();
         try { File.AppendAllText(Path.Combine(Log.Dir, $"decisions-{DateTime.Now:yyyyMMdd}.jsonl"), line.ToJsonString(Plain) + "\n"); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Log.Warn("the decision log was not written: " + e.Message); }
     }
@@ -567,6 +598,7 @@ public sealed class CoachLoop
     private void NewRun()
     {
         _episode = _scanner.Episode;
+        _search.Reset();
         _hash = 0;
         _step = _auto = _same = _compared = 0;
         _again = _runOver = false;

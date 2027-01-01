@@ -12,10 +12,14 @@ using MegaCrit.Sts2.Core.AutoSlay;
 using MegaCrit.Sts2.Core.AutoSlay.Launchers;
 using MegaCrit.Sts2.Core.Entities.Players;
 using MegaCrit.Sts2.Core.Helpers;
+using MegaCrit.Sts2.Core.Map;
+using MegaCrit.Sts2.Core.Rooms;
 using MegaCrit.Sts2.Core.Modding;
 using MegaCrit.Sts2.Core.Models;
+using MegaCrit.Sts2.Core.Models.Events;
 using MegaCrit.Sts2.Core.Nodes;
 using MegaCrit.Sts2.Core.Nodes.CommonUi;
+using MegaCrit.Sts2.Core.Nodes.Screens.Capstones;
 using MegaCrit.Sts2.Core.Nodes.Screens.Map;
 using MegaCrit.Sts2.Core.Nodes.Screens.Overlays;
 using MegaCrit.Sts2.Core.Random;
@@ -130,6 +134,7 @@ namespace CoachTest
 
         private static void Shot(string name)
         {
+            if (_plan["full_run"] != null && _plan["render"] == null) return;
             try
             {
                 using Image im = NGame.Instance!.GetViewport().GetTexture().GetImage();
@@ -164,6 +169,25 @@ namespace CoachTest
                 menu._continueButton.ForceClick();
             }
             else await NewRun(player, character, acts, seed, dread);
+            bool matrix = _plan["combat_matrix"] != null;
+            bool full = _plan["full_run"] != null;
+            int fights = 0;
+            bool bossShot = false;
+            CombatRoom? active = null;
+            if (matrix)
+            {
+                // TEST ONLY. Stage nine fights before the real act boss. The game generates
+                // the encounters and saves the map so the worker can replay the same rooms.
+                foreach (MapPoint point in RunManager.Instance.DebugOnlyGetState()!.Map.GetAllMapPoints())
+                    if (point.coord.row >= 1 && point.PointType != MapPointType.Boss)
+                        point.PointType = point.coord.row switch
+                        {
+                            1 or 2 or 3 or 5 or 6 or 7 or 12 => MapPointType.Monster,
+                            10 or 14 => MapPointType.Elite,
+                            9 => MapPointType.Treasure,
+                            _ => MapPointType.RestSite,
+                        };
+            }
             double end = Clock.Elapsed.TotalSeconds + seconds;
             long serial = -1;
             int same = 0, tries = 0;
@@ -177,8 +201,29 @@ namespace CoachTest
                 double now = Clock.Elapsed.TotalSeconds;
                 if (Coach._state == ScanState.NoRun && last != ScanState.NoRun) break;
                 last = Coach._state;
+                // Pandora's Box can open a read-only list of the transformed cards.
+                if (full && now - moved > 1 && NCapstoneContainer.Instance is { InUse: true } cap &&
+                    cap.CurrentCapstoneScreen?.GetType().Name is "NSimpleCardsViewScreen" or "NCardsViewScreen" or "NDeckViewScreen")
+                {
+                    Say("closed card list", new JsonObject { ["screen"] = cap.CurrentCapstoneScreen.GetType().Name });
+                    cap.Close();
+                    await Wait(0.25);
+                    continue;
+                }
                 if (Assist.TryDismissFtueModal()) { await Wait(0.2); continue; }
-                if (now - moved > 25)
+                // The Architect may present successive lines with identical policy inputs.
+                // The coach deduplicates those observations, but each line needs a click.
+                if (full && lastKind == DecisionKind.Event && now - moved > 1 && !Assist.Running &&
+                    RunManager.Instance.DebugOnlyGetState() is { CurrentRoom: EventRoom } currentRun &&
+                    RunManager.Instance.EventSynchronizer.GetEventForPlayer(currentRun.Players[0]) is TheArchitect architect &&
+                    NRun.Instance?.EventRoom?.Layout?.OptionButtons.FirstOrDefault(b => b.Option != null && Assist.Clickable(b)) is { } button)
+                {
+                    Say("dialogue", new JsonObject { ["line"] = architect.CurrentLineIndex });
+                    button.ForceClick();
+                    moved = now;
+                    continue;
+                }
+                if (now - moved > (matrix || full ? 50 : 25))
                 {
                     Say("stuck", new JsonObject { ["state"] = Coach._state.ToString(), ["note"] = Scan?.Note, ["overlay"] = NOverlayStack.Instance?.Peek()?.GetType().Name, ["modal"] = NModalContainer.Instance?.OpenModal?.GetType().Name });
                     Shot("stuck");
@@ -197,9 +242,42 @@ namespace CoachTest
                     continue;
                 }
                 if (InputLog.Events.Count > 0 || Assist.Running || Scan is not { } r || r.State != Coach._state) { since = now; continue; }
-                if (now - since < 0.12) continue;   // (as a very quick player)
+                if (now - since < (matrix || full ? 0.035 : 0.12)) continue;
                 Decision d = r.Decision;
                 bool ask = Coach._state == ScanState.Ask;
+                if (full && _plan["render"] != null && !bossShot && ask && d.Kind == DecisionKind.Combat &&
+                    d.Episode.Run.CurrentRoom is CombatRoom { RoomType: RoomType.Boss } &&
+                    Coach._asked?.Reply?["search"]?["status"]?.GetValue<string>() == "ok")
+                {
+                    bossShot = true;
+                    await Assist.Frames(3);
+                    Shot("boss-search");
+                }
+                if (matrix)
+                {
+                    if (active != null && d.Kind is DecisionKind.Reward or DecisionKind.CardReward or DecisionKind.Map)
+                    {
+                        Say("fight_end", new JsonObject { ["fight"] = fights, ["room"] = active.RoomType.ToString() });
+                        active = null;
+                        if (fights == 10) break;
+                    }
+                    if (d.Kind == DecisionKind.Map)
+                    {
+                        string mode = (fights + 1) switch { 1 or 2 or 8 => "all", 5 or 6 or 9 => "elite", _ => "boss" };
+                        if (Coach._cfg.Lookahead != mode)
+                        {
+                            ChooseScope(mode);
+                            await Assist.Frames(3);
+                            continue;
+                        }
+                    }
+                    if (active == null && d.Kind == DecisionKind.Combat && d.Episode.Run.CurrentRoom is CombatRoom room)
+                    {
+                        active = room;
+                        Say("fight", new JsonObject { ["fight"] = ++fights, ["room"] = room.RoomType.ToString(),
+                            ["enemy"] = room.Encounter.Id.Entry, ["mode"] = Coach._cfg.Lookahead, ["floor"] = d.Episode.Run.TotalFloor });
+                    }
+                }
                 int row = 0;
                 if (ask)
                 {
@@ -258,6 +336,12 @@ namespace CoachTest
             }
             RunState? state = RunManager.Instance.DebugOnlyGetState();
             Say("end", new JsonObject { ["floor"] = state?.TotalFloor, ["state"] = Coach._state.ToString(), ["note"] = Scan?.Note, ["over"] = Coach._runOver, ["agreement"] = $"{Coach._same}/{Coach._compared}" });
+            if (full)
+            {
+                if (!Coach._runOver || state == null) throw new Exception("run ended before game over");
+                Say("terminal", new JsonObject { ["hp"] = state.Players[0].Creature.CurrentHp, ["floor"] = state.TotalFloor });
+                return;
+            }
             await Wait(2.5);
             Shot("end");
             await NGame.Instance!.ReturnToMainMenu();
@@ -282,9 +366,34 @@ namespace CoachTest
             Shot("key-" + name);
         }
 
-        /// <summary>The coach's keys, its fold button and its dragging, as the player uses them.</summary>
+        private static void ChooseScope(string mode)
+        {
+            OptionButton menu = Assist.FindAll<OptionButton>(Coach._hud._panel).Single(b => b.Name == "Lookahead");
+            int index = CombatSearch.Modes.IndexOf(mode);
+            menu.Selected = index;
+            menu.EmitSignal(OptionButton.SignalName.ItemSelected, index);
+            if (Coach._cfg.Lookahead != mode || Sts2Coach.Config.Load(Coach._cfg._path).Lookahead != mode)
+                throw new Exception($"lookahead setting {mode} was not saved");
+            Say("mode", new JsonObject { ["mode"] = mode });
+        }
+
+        /// <summary>The coach's keys, lookahead menu, fold button and dragging.</summary>
         private static async Task Keys()
         {
+            if (Coach._cfg.Lookahead == "all")
+            {
+                int step = Coach._step;
+                foreach (string mode in new[] { "off", "all" })
+                {
+                    long serial = Coach._serial;
+                    ChooseScope(mode);
+                    if (!await Until(() => Coach._serial > serial && Coach._shown == Coach._serial && Coach._moves != null, 45)
+                        || Coach._step != step || Coach._searching != (mode == "all"))
+                        throw new Exception($"could not change lookahead to {mode} at step {step}");
+                    await Wait(0.2);
+                    Shot("lookahead-" + mode);
+                }
+            }
             await Press(Key.F7, "think-first");
             await Press(Key.F9, "reveal");
             await Press(Key.F7, "think-off");

@@ -1,7 +1,10 @@
 using System;
 using System.Collections.Generic;
+using System.Reflection;
+using System.Runtime.CompilerServices;
 using MegaCrit.Sts2.Core.Entities.FoolArrows;
 using MegaCrit.Sts2.Core.Entities.Players;
+using MegaCrit.Sts2.Core.Entities.Relics;
 using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Models.Relics;
 using MegaCrit.Sts2.Core.Runs;
@@ -77,6 +80,30 @@ public sealed partial class ObsEncoder
         return false;
     }
 
+    [UnsafeAccessor(UnsafeAccessorKind.Method, Name = "MemberwiseClone")]
+    private static extern object ShallowCopy(object instance);
+
+    // While DoActivateVisuals runs, the game can pin DisplayAmount (Nunchaku),
+    // ShowCounter (Metronome) and Status (Letter Opener). Finish the display update
+    // on a copy with no UI listeners. Never write to the real relic or notify its HUD.
+    private const BindingFlags RelicMembers = BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public;
+    private static RelicModel SettledDisplay(RelicModel relic)
+    {
+        Type type = relic.GetType();
+        // Pollinous Core clears its pulse at combat end. Loading the carried
+        // turn count recalculates it earlier, before the first draw. Use its
+        // own display calculation in both cases.
+        if (type.Assembly != typeof(RelicModel).Assembly ||
+            (relic is not PollinousCore && type.GetField("_isActivating", RelicMembers)?.GetValue(relic) is not true))
+            return relic;
+        var copy = (RelicModel)ShallowCopy(relic);
+        typeof(RelicModel).GetField("DisplayAmountChanged", RelicMembers)!.SetValue(copy, null);
+        typeof(RelicModel).GetField("StatusChanged", RelicMembers)!.SetValue(copy, null);
+        // The property setter also recomputes the pulse for the next activation.
+        type.GetProperty("IsActivating", RelicMembers)!.SetValue(copy, false);
+        return copy;
+    }
+
     private int AddRelicRow(RelicModel relic, int seat, int zone, int pos)
     {
         int r = _w.AddRow(T.Relics);
@@ -86,8 +113,20 @@ public sealed partial class ObsEncoder
         row[RelicC.Pos] = pos;
         row[RelicC.RelicId] = _v.Model("relic", relic);
         // NRelicInventoryHolder shows DisplayAmount only when ShowCounter && RunManager.IsInProgress (Nodes.Relics/NRelicInventoryHolder.cs:164-175)
-        row[RelicC.Counter] = zone == ItemZone.Owned && relic.ShowCounter && RunManager.Instance.IsInProgress ? relic.DisplayAmount : -1;
-        row[RelicC.Status] = Enum(Ev.RelicStatus, (int)relic.Status);
+        bool owned = zone == ItemZone.Owned && RunManager.Instance.IsInProgress;
+        var display = owned ? SettledDisplay(relic) : relic;
+        // Melted copies cannot trigger. Their unpersisted last-turn counters
+        // (e.g. Letter Opener's skills played) otherwise survive in memory only.
+        row[RelicC.Counter] = owned && !relic.IsMelted && display.ShowCounter ? display.DisplayAmount : -1;
+        // The save persists Lava Rock's trigger and melted wax, but loading those
+        // flags does not restore the Disabled icon set during the original run.
+        bool disabled = owned && (relic.IsMelted || relic is LavaRock { HasTriggered: true });
+        var status = disabled ? RelicStatus.Disabled : display.Status;
+        // After a heal outside combat the previous fight's pulse can linger.
+        // Check the same threshold as the game without changing its HUD.
+        if (owned && _inCombat && !disabled && relic is MeatOnTheBone meat)
+            status = meat.WillHealOnCombatFinished() ? RelicStatus.Active : RelicStatus.Normal;
+        row[RelicC.Status] = Enum(Ev.RelicStatus, (int)status);
         int f = 0;
         if (relic.IsUsedUp)
         {
@@ -101,7 +140,7 @@ public sealed partial class ObsEncoder
         {
             f |= RelicFlag.Melted;
         }
-        if (Options.PublicInputsV2 && zone == ItemZone.Owned && IsRelicTriggerArmed(relic))
+        if (Options.PublicInputsV2 && zone == ItemZone.Owned && !relic.IsMelted && IsRelicTriggerArmed(relic))
         {
             f |= RelicFlag.TriggerArmed;
         }

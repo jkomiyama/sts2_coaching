@@ -1,4 +1,12 @@
 {
+ "lookahead": "Anticipación",
+ "search_off": "Desactivada",
+ "search_boss": "Solo jefes",
+ "search_elite": "Jefes y élites",
+ "search_all": "Todos los enemigos",
+ "searching": "Simulando…",
+ "search_done": "{0} simulaciones · % antes de la búsqueda",
+ "search_fallback": "Anticipación no disponible. Consejos normales.",
  "title": "Entrenador IA",
  "win": "Victoria {0} %",
  "hp_after": "PV tras el combate {0} %",

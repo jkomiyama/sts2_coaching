@@ -53,6 +53,7 @@ public sealed class Hud : IDisposable
     public Action<Vector2>? Moved;
     public Action<bool>? Folded;
     public Action<string>? LanguageChosen;
+    public Action<string>? SearchChosen;
 
     public bool Visible { get => _layer.Visible; set => _layer.Visible = value; }
 
@@ -85,6 +86,15 @@ public sealed class Hud : IDisposable
         head.AddChild(new Control { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, MouseFilter = Control.MouseFilterEnum.Ignore });
         head.AddChild(LanguageMenu(cfg.Language));
         Press(head, "–", () => Fold(true));
+
+        HBoxContainer search = Line(_full, 8);
+        Text(search, Texts.Get("lookahead"), 13, Muted);
+        OptionButton modes = Styled(new OptionButton { Name = "Lookahead", SizeFlagsHorizontal = Control.SizeFlags.ExpandFill }, 13);
+        modes.GetPopup().AddThemeFontSizeOverride("font_size", Math.Max(10, (int)(14 * _scale)));
+        foreach (string mode in CombatSearch.Modes) modes.AddItem(Texts.Get("search_" + mode));
+        modes.Selected = CombatSearch.Modes.IndexOf(cfg.Lookahead);
+        modes.ItemSelected += i => SearchChosen?.Invoke(CombatSearch.Modes[(int)i]);
+        search.AddChild(modes);
 
         HFlowContainer numbers = new() { MouseFilter = Control.MouseFilterEnum.Ignore };
         numbers.AddThemeConstantOverride("h_separation", (int)(14 * _scale));

@@ -1,4 +1,12 @@
 {
+ "lookahead": "수 읽기",
+ "search_off": "끄기",
+ "search_boss": "보스만",
+ "search_elite": "보스와 엘리트",
+ "search_all": "모든 적",
+ "searching": "수를 읽는 중…",
+ "search_done": "시뮬레이션 {0}회 · 탐색 전 확률 표시",
+ "search_fallback": "수를 읽을 수 없어 기본 조언을 표시합니다",
  "title": "AI 코치",
  "win": "승률 {0}%",
  "hp_after": "전투 후 체력 {0}%",

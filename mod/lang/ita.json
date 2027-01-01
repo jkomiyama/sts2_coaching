@@ -1,4 +1,12 @@
 {
+ "lookahead": "Previsione",
+ "search_off": "Disattivata",
+ "search_boss": "Solo boss",
+ "search_elite": "Boss ed élite",
+ "search_all": "Tutti i nemici",
+ "searching": "Simulazione in corso…",
+ "search_done": "{0} simulazioni · % prima della ricerca",
+ "search_fallback": "Previsione non disponibile. Consigli standard.",
  "title": "Coach IA",
  "win": "Vittoria {0}%",
  "hp_after": "PV dopo lo scontro {0}%",

@@ -1,4 +1,12 @@
 {
+ "lookahead": "預判",
+ "search_off": "關閉",
+ "search_boss": "僅首領",
+ "search_elite": "首領與精英",
+ "search_all": "所有敵人",
+ "searching": "正在預判…",
+ "search_done": "模擬 {0} 次 · 百分比為搜尋前機率",
+ "search_fallback": "無法預判，顯示一般建議",
  "title": "AI教練",
  "win": "勝率 {0}%",
  "hp_after": "戰後生命 {0}%",

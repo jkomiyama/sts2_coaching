@@ -6,3 +6,10 @@ obj/
 /mod/refs/
 /models/
 /tools/
+/runs/
+
+# Local game and build references, including copies made for in-game tests
+sts2.dll
+sts2.*.dll
+SlayTheSpire2.exe
+*.pck

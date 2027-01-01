@@ -824,7 +824,11 @@ public sealed partial class ObsEncoder
         {
             cf |= CostFlag.CostsX;
         }
-        if (ec.WasJustUpgraded)
+        // Tezcatara's Ember makes a card free via UpgradeBy. Its transient
+        // emphasis is not saved and can split otherwise identical Strikes
+        // in the draw pile. Keep the cost itself and actual upgrade previews.
+        if (ec.WasJustUpgraded && (!_inCombat || zone == Zone.Preview ||
+            c.Enchantment is not MegaCrit.Sts2.Core.Models.Enchantments.TezcatarasEmber))
         {
             cf |= CostFlag.CostJustUpgraded;
         }

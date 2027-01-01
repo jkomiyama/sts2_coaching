@@ -66,6 +66,22 @@ powershell -ExecutionPolicy Bypass -File scripts\install.ps1 -Language jpn      
 
 パネルはドラッグで動かせます。言語は右上のメニューで変わります。`Auto` はゲームの言語に合わせます。カードや敵の名前は、いつもゲームの言語で出ます。
 
+### 戦闘の先読み
+
+パネルの「先読み」で対象を選びます。初期設定はオフです。戦闘中でも変更でき、次の起動時にも設定が残ります。
+
+| 設定 | 対象 |
+|---|---|
+| ボスのみ | 各層のボス戦 |
+| ボスとエリート | 各層のボス戦とエリート戦 |
+| 全部の敵 | 通常戦も含むすべての戦闘 |
+
+対象の戦闘では、同じカードをまとめた後の候補が複数あり、最有力手の確率が90%未満のときに先読みします。戦闘中のカード選択にも対応します。報酬やマップなどの選択には通常の推論を使います。
+
+[AlphaDefect 論文の付録 A.2](https://arxiv.org/pdf/2611.31076#page=29) の情報集合木探索を使います。上位4手までを共通の乱数条件で比較し、最大32回のシミュレーションを段階的に割り当てます。4回以上試した手のうち、`log(事前確率) + 平均評価 / 0.06` が最大の手を先頭に表示します。評価はこのモデルの学習時の報酬尺度に合わせています。**表示の％は先読み前の確率**なので、1位の確率が2位より小さい場合があります。
+
+先読みには通常より時間がかかります。PC内の別プロセスで、部屋に入った時点のセーブとその後の操作から盤面を再現します。実際の盤面との一致を確認し、未知の山札の順番と乱数を引き直してから候補手を試します。セーブと操作履歴はPC内でのみ処理します。再現できないときや制限時間を超えたときは、通常の助言に戻ります。
+
 ### モデルの更新
 
 `update_model.bat`(ソースからなら `scripts\fetch_model.ps1`)を実行すると、公開しているモデルが新しくなっていれば取り直します。ゲームは開いたままでよく、次の起動から新しいモデルを使います。ダウンロード先は GitHub 上の `model_source.json` で管理しているので、リンクが変わっても配布し直す必要はありません。新しいモデルが今のコードで読めない(ネットワークの作りが変わった)ときは今のモデルを残し、新しいリリースのダウンロードを案内します。`-ModelUrl` と `-InfoUrl` で別のリンクも指定できます。学習サーバーから直接取るときは `-Server root@<アドレス> -Port <ポート> -Folder <チェックポイントのフォルダー>` を付けます(次からは引数なしで同じサーバーから取ります)。サイズと読み込みを確かめてから置き換えるので、壊れたファイルや読めないモデルのときは、今のモデルが残ります。
@@ -80,14 +96,14 @@ powershell -ExecutionPolicy Bypass -File scripts\install.ps1 -Language jpn      
 
 `%LOCALAPPDATA%\Sts2Coach` にあります。
 
-- `Sts2Coach.config.json`: 言語、キー、表示する手の数、パネルの大きさ(`hud_scale`)、`device`(`auto`、`cuda:0`、`cpu` など)
+- `Sts2Coach.config.json`: 言語、キー、表示する手の数、パネルの大きさ(`hud_scale`)、`device`(`auto`、`cuda:0`、`cpu` など)、先読み(`lookahead` は `off`、`boss`、`elite`、`all`)
 - `decisions-日付.jsonl`: すべての選択と、あなたの手、AIの上位5手
 - `coach.log`、`server.log`: 動かないときに見るログ
 
 ## 助言の読み方
 
 - 確率は「AIがその手を選ぶ割合」で、「その手の勝率」ではありません。
-- AIは先読み(探索)をしません。今の盤面をネットワークに1回通して手を選ぶだけなので、応答は速い一方、長い手順を正確に読み切る場面は苦手です。
+- 先読みがオフのときは、今の盤面をネットワークに1回通して手を選びます。上の勝率表も先読みなしの結果です。
 - 同じカードが何枚かあるときは1行にまとめ、確率を足しています(`×3`)。
 - 学習で選べなかった手(枠が空いているのにポーションを捨てる、など)には順位を付けません。
 - 対応するのは v0.115.0 です。ゲームが更新されて語彙が変わると、助言は当てになりません。
@@ -101,8 +117,11 @@ powershell -ExecutionPolicy Bypass -File scripts\install.ps1 -Language jpn      
 | `mod/src` | MOD本体。パネル、言語、サーバーの起動、手の比較 |
 | `mod/SpireAdvisor`、`mod/HostSrc`、`mod/Shim` | 盤面の読み取りとフレーム作成([spire-advisor](third_party_licenses/spire-advisor.LICENSE)、MIT) |
 | `mod/lang` | 17言語の文 |
+| `search` | C#の先読み処理。別プロセスで [SpireNet の SpireHost](https://github.com/YuuLuo/SpireNet/tree/192d5c650e8156481db515c67fc5fa182e6c7a13/host) をヘッドレスで実行 |
 | `server` | 推論サーバー。`server/spire` は [SpireNet](third_party_licenses/spirenet.LICENSE)(MIT) |
 | `tests` | 下のテスト |
+
+ソースからの初回ビルド時に `scripts/search.ps1` が指定版の SpireNet を取得し、SHA-256を確認してビルドします。`sts2.dll` は各自のゲームのインストール先から読み込みます。参照用DLLを含めゲーム本体は配布ZIPに含めません。ゲームを移動した場合は再インストールしてください。
 
 ### テスト
 
@@ -113,6 +132,26 @@ scripts\build.ps1 -Test; .venv\Scripts\python tests\play_in_game.py C:\sts2-test
 ```
 
 `play_in_game.py` は、ゲームのコピー(約3GB)をSteamなし・別のセーブ領域で動かします。テスト専用の自動操作MODが実際のボタンで手を指し、コーチがその手を正しく認識したかを照合します。普段のゲームとセーブには触れません。
+
+[先読みの検証結果と勝率の途中集計](https://github.com/jkomiyama/sts2_coaching/blob/search/tests/benchmark/VALIDATION.md)と[勝率比較の手順](https://github.com/jkomiyama/sts2_coaching/blob/search/tests/benchmark/README.md)を掲載しています。
+
+先読みの動作テストは、通常戦7回、エリート戦2回、ボス戦1回を6キャラのA10とDreadで行います。テスト用のマップと初期HPを使い、3つの設定をメニューから切り替えます。勝率の測定には使えません。
+
+```powershell
+dotnet run --project tests\search -c Release
+scripts\build.ps1 -Test
+.venv\Scripts\python tests\play_in_game.py C:\sts2-test --combat-matrix --characters IRONCLAD,SILENT,DEFECT,REGENT,NECROBINDER,FOOL --mode both --hp 300 --time-scale 5 --shots 0 --seconds 1200 --name matrix
+.venv\Scripts\python tests\combat_matrix.py C:\sts2-test\out\matrix --output C:\sts2-test\matrix.json
+```
+
+盤面の再現テストは、通常マップと通常の初期HPで6キャラ×2難度×10シードを勝利か敗北まで進めます。描画を止めた実ゲームでコーチの推奨手を選び、別のC#プロセスで部屋のセーブから操作を再生します。既定ではボス戦で先読みします。`--scope` で `boss`、`elite`、`all`、`audit`（先読みなし）を選べます。どの設定でも、戦闘中にコーチが受け取るすべての局面を照合します。通常は探索を省略する高確率の手も含みます。演出中のレリックはコピー上でゲームの表示更新処理を呼び、演出終了時のカウンターと発動状態を比較します。ゲームの終了履歴にある戦闘と照合ログの階・部屋の種類が一致することも確認します。
+
+```powershell
+.venv\Scripts\python tests\play_in_game.py C:\sts2-test --install-only
+.venv\Scripts\python tests\replay_runs.py C:\sts2-test --jobs 4 --count 120
+```
+
+中断したランは完走数に含めません。同じシードを再試験するときは `--start 4 --count 1 --name retry` のように、0始まりのラン番号と新しい保存名を指定します。不一致のときは各ランの `checks.jsonl` に該当箇所と手順番号を記録します。`diff-*.z` はテスト用のセーブと操作履歴、`diff-*.bin` は実機の観測データです。テストの作業フォルダーは公開しないでください。
 
 `encoder_parity.py` は、コーチのC#(`mod/HostSrc` から作ったv0.115.0のSpireHost)と学習に使ったRustエンジン(学習用リポジトリの `third_party/engine/sts2-serve-cal`、WSL上)に同じシードで同じ手を打たせ、局面ごとにSpireNetの入力(32の表と64の語)を比べます。既定は6キャラ×1024戦で、半分がA10スタンダード、半分がDreadです。キャラごとに、違いのあった局面の割合と、多かった違いを表示します。
 
@@ -143,7 +182,9 @@ We recommend asking an AI agent such as Codex, "How do I install https://github.
 3. `scripts\build.ps1`
 4. `scripts\install.ps1` (`-Uninstall` takes the mod out again)
 
-F6 badges, F7 "think first" (advice stays hidden until you have moved), F9 show it now, F8 hide the panel. The panel can be dragged, and its menu has the game's 17 languages. A percentage is how often the AI would choose that move, not the move's chance of winning. The AI does not look ahead (no search): it picks a move from one pass of the network over the current board, so it answers fast but can miss long exact lines.
+F6 badges, F7 "think first" (advice stays hidden until you have moved), F9 show it now, F8 hide the panel. The panel can be dragged, and its menu has the game's 17 languages.
+
+**Lookahead** is off by default. Choose **Bosses only**, **Bosses and elites** or **All enemies** in the panel. For uncertain combat decisions (top probability below 90%), a separate C# process runs [AlphaDefect's information-set tree search](https://arxiv.org/pdf/2611.31076#page=29) with up to 32 simulations. It replays the room locally using your installed game and resamples hidden information. The coach falls back to standard advice on a mismatch or timeout. Percentages show the policy before search, so the recommended move may have a lower percentage. The win rates below are for play without search.
 
 ### Strength of the AI
 
@@ -186,7 +227,9 @@ AI 模型（更新编号 `80312`）已在 Figshare 上公开，DOI 为 [10.6084/
 3. `scripts\build.ps1`
 4. `scripts\install.ps1 -Language zhs`(加 `-Uninstall` 可卸载)
 
-F6 切换标记,F7“先思考”(自己行动之前隐藏建议),F9 立即显示建议,F8 隐藏面板。面板可以拖动,右上角的菜单可以切换游戏支持的17种语言。百分比表示AI选择这一步的概率,不是这一步的胜率。AI不做前瞻搜索:只把当前局面送入网络一次就选出一步,因此响应很快,但不擅长需要精确计算长手顺的局面。
+F6 切换标记,F7“先思考”(自己行动之前隐藏建议),F9 立即显示建议,F8 隐藏面板。面板可以拖动,右上角的菜单可以切换游戏支持的17种语言。
+
+面板中的**预判**默认关闭，可选“仅首领”“首领和精英”或“所有敌人”。在战斗中，当首选动作的概率低于90%时，独立的 C# 进程会在本机用已安装的游戏还原局面，重新采样隐藏信息，按 [AlphaDefect 论文附录 A.2](https://arxiv.org/pdf/2611.31076#page=29) 的信息集树搜索方法进行最多32次模拟。局面不匹配或超时时会恢复常规建议。百分比表示搜索前的策略概率，因此推荐动作的百分比可能低于其他动作。下方胜率为关闭预判时的结果。
 
 ### AI的强度
 

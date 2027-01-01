@@ -1,4 +1,12 @@
 {
+ "lookahead": "Przewidywanie",
+ "search_off": "Wyłączone",
+ "search_boss": "Tylko bossowie",
+ "search_elite": "Bossowie i elity",
+ "search_all": "Wszyscy wrogowie",
+ "searching": "Symulacja…",
+ "search_done": "Symulacje — {0} · % przed analizą",
+ "search_fallback": "Przewidywanie niedostępne. Zwykłe porady.",
  "title": "Trener AI",
  "win": "Wygrana {0}%",
  "hp_after": "PŻ po walce {0}%",

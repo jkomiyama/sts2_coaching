@@ -1,4 +1,12 @@
 {
+ "lookahead": "Anticipation",
+ "search_off": "Désactivée",
+ "search_boss": "Boss uniquement",
+ "search_elite": "Boss et élites",
+ "search_all": "Tous les ennemis",
+ "searching": "Simulation en cours…",
+ "search_done": "{0} simulations · % avant recherche",
+ "search_fallback": "Anticipation indisponible. Conseils standard.",
  "title": "Coach IA",
  "win": "Victoire {0} %",
  "hp_after": "PV après le combat {0} %",

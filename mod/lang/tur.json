@@ -1,4 +1,12 @@
 {
+ "lookahead": "Öngörü",
+ "search_off": "Kapalı",
+ "search_boss": "Yalnızca bosslar",
+ "search_elite": "Bosslar ve elitler",
+ "search_all": "Tüm düşmanlar",
+ "searching": "Hesaplanıyor…",
+ "search_done": "{0} simülasyon · arama öncesi %",
+ "search_fallback": "Öngörü kullanılamıyor. Standart öneriler.",
  "title": "YZ Koçu",
  "win": "Kazanma %{0}",
  "hp_after": "Savaş sonrası can %{0}",

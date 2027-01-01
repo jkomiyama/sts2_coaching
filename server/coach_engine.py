@@ -32,6 +32,7 @@ from spire.removal import load_rule
 from spire.schema import ActionCol, G, Kind, OptionCol, OptionFlag, SeatCol, Table, Verb
 from spire.tokenize import BatchShape, Ent, Sample, Tokenizer, TokenizerConfig, batch_to, history_width
 from spire.vocab import Catalog, Vocab
+from search_worker import SearchWorker
 
 log = logging.getLogger("coach")
 
@@ -161,6 +162,7 @@ class Coach:
         self.vocab, self.temperature = self.tok.vocab, self.config["combat_temperature"]
         self.removal = load_rule(self.vocab, VOCAB / "removal-ratings.json")
         self.games: dict[str, Game] = {}
+        self.search = SearchWorker(ROOT)
         with self.on_device():
             self.graph = GraphRunner(self.net, self.tok) if self.device.type == "cuda" else None
             self.warm_up()
@@ -178,7 +180,13 @@ class Coach:
         if op == "hello": return self.hello()
         if op == "infer":
             with self.lock, self.on_device():
-                return self.infer(str(header["game"]), frame, int(header.get("prev_action", -1)), header.get("prev_step_id"), bool(header.get("peek", False)))
+                game = str(header["game"])
+                answer = self.infer(game, frame, int(header.get("prev_action", -1)), header.get("prev_step_id"), bool(header.get("peek", False)))
+                if header.get("search") is not None and "search" not in answer:
+                    answer["search"] = self.search.run(header["search"], header["groups"], answer, self.evaluate_leaf)
+                if "search" in answer and header.get("search") is None:
+                    return {k: v for k, v in answer.items() if k != "search"}
+                return answer
         if op == "reset":
             with self.lock: return dict(ok=True, cleared=self.games.pop(str(header["game"]), None) is not None)
         raise ValueError(f"unknown op {op!r}")
@@ -227,6 +235,16 @@ class Coach:
         return reply
 
     # ---- the model ------------------------------------------------------------------------------------------------------
+
+    def evaluate_leaf(self, data: bytes) -> dict[str, Any]:
+        """Hypothetical choices must never advance the player's bans, packs or last decision."""
+        f = parse_frame(data)
+        if not f.is_obs or f.vocab_hash != self.vocab.hash:
+            raise ValueError("incompatible search frame")
+        enc = self.tok.encode_batch([f], sort=False)
+        cycle = self.trackers()
+        cycle.observe(f, enc.samples()[0])
+        return self.reply(f, self.forward(enc, int(f.gvals[G.KIND]) == Kind.CRYSTAL), cycle.active_bans)
 
     def trackers(self) -> CycleBan:
         c = self.tok.config

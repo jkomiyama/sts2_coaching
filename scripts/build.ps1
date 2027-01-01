@@ -1,6 +1,7 @@
 # Builds the mod against the installed game into dist\Sts2Coach. -Test also builds the driver of tests\play_in_game.py.
-param([string]$Game = '', [switch]$Test)
+param([string]$Game = '', [switch]$Test, [switch]$Standalone)
 . "$PSScriptRoot\common.ps1"
+. "$PSScriptRoot\search.ps1"
 $Game = Find-Game $Game
 $dlls = Join-Path $Game 'data_sts2_windows_x86_64'
 $refs = Join-Path $Root 'mod\refs'
@@ -11,6 +12,7 @@ if (-not (Test-Path $public) -or -not (Test-Path $info) -or -not ((Get-Content $
     Invoke-Checked 'the publicizer' { dotnet run --project "$PSScriptRoot\publicizer" -c Release -- $sts2 $public }
 }
 foreach ($f in 'GodotSharp.dll', '0Harmony.dll') { Copy-Item (Join-Path $dlls $f) $refs -Force }
+Build-Search $Game -Standalone:$Standalone
 Invoke-Checked 'the build of the mod' { dotnet build "$Root\mod\Sts2Coach.csproj" -c Release --nologo -v quiet }
 $dist = Join-Path $Root 'dist\Sts2Coach'
 if (Test-Path $dist) { Remove-Item $dist -Recurse -Force }

@@ -43,7 +43,7 @@ def prepare(work, args):
     (account / "settings.save").write_text(json.dumps(settings), encoding="utf-8")
     coach_data = out / "coach"
     coach_data.mkdir()
-    config = {"device": args.device, "dump_frames": args.dump_frames, "server_dir": args.server_dir}
+    config = {"device": args.device, "dump_frames": args.dump_frames, "server_dir": args.server_dir, "lookahead": args.lookahead}
     (coach_data / "Sts2Coach.config.json").write_text(json.dumps(config), encoding="utf-8")
     runs = [dict(character=c, seed=f"{args.seed}{i}", dread=d, seconds=args.seconds, other=args.other, language=args.language, hp=args.hp)
             for i, (c, d) in enumerate((c, d) for c in args.characters.split(",") for d in {"standard": [False], "dread": [True], "both": [False, True]}[args.mode])]
@@ -53,6 +53,8 @@ def prepare(work, args):
     plan = {"time_scale": args.time_scale, "shots_per_kind": args.shots, "runs": runs}
     if args.languages: plan["languages"] = args.languages.split(",")
     if args.panel: plan["panel"] = True
+    if args.combat_matrix: plan["combat_matrix"] = True
+    if getattr(args, "full_run", False): plan.update(full_run=True, render=True)
     (out / "plan.json").write_text(json.dumps(plan, indent=1), encoding="utf-8")
     return game, out, data, coach_data
 
@@ -110,17 +112,25 @@ def main():
     p.add_argument("--shots", type=int, default=1, help="pictures per kind of decision")
     p.add_argument("--panel", action="store_true", help="log the panel's text at every move")
     p.add_argument("--dump-frames", action="store_true")
+    p.add_argument("--lookahead", choices=["off", "boss", "elite", "all"], default="off")
+    runs = p.add_mutually_exclusive_group()
+    runs.add_argument("--combat-matrix", action="store_true", help="stage ten fights per run, switching all three lookahead modes")
+    runs.add_argument("--full-run", action="store_true", help="play one run on screen through game over and capture the first boss search")
     p.add_argument("--device", default="auto")
+    p.add_argument("--gpu-index", type=int, help="Godot rendering GPU when running multiple game copies")
     p.add_argument("--window", default="1600x900")
     p.add_argument("--x", type=int, default=60)
     args = p.parse_args()
+    if args.full_run and (args.resume or "," in args.characters or args.mode == "both"):
+        p.error("--full-run takes a single character and difficulty without --resume")
     work = args.work.resolve()
     game, out, data, coach_data = prepare(work, args)
     if args.install_only: return 0
     env = {**os.environ, "APPDATA": str(data), "STS2_COACH_DATA": str(coach_data), "STS2_COACH_TEST": str(out / "plan.json")}
     n = len(json.loads((out / "plan.json").read_text(encoding="utf-8"))["runs"])
     t = time.time()
-    proc = subprocess.Popen([str(game / "SlayTheSpire2.exe"), "--force-steam=off"], cwd=game, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    render = [] if args.gpu_index is None else ["--gpu-index", str(args.gpu_index)]
+    proc = subprocess.Popen([str(game / "SlayTheSpire2.exe"), "--force-steam=off", *render], cwd=game, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     try:
         code = proc.wait(150 + n * (args.seconds + 30))
     except (subprocess.TimeoutExpired, KeyboardInterrupt):
@@ -128,6 +138,9 @@ def main():
         code = "killed after the time limit"
     print(f"the game ended after {time.time() - t:.0f} s: {code}; files in {out}")
     ok = report(out, coach_data)
+    if args.combat_matrix:
+        from combat_matrix import audit, summarize
+        print("combat matrix", summarize(audit(out)))
     print("PASS" if ok and code == 0 else "FAIL")
     return 0 if ok and code == 0 else 1
 

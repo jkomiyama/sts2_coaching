@@ -27,6 +27,9 @@ public sealed class Config
     /// <summary>The advice stays hidden until you have moved (or press RevealKey).</summary>
     public bool ThinkFirst { get; set; }
 
+    /// <summary>off, boss (bosses only), elite (bosses and elites), or all fights.</summary>
+    public string Lookahead { get; set; } = "off";
+
     public bool Badges { get; set; } = true;
 
     /// <summary>How many moves get a badge on the game's own cards and buttons, and how many the panel lists.</summary>
@@ -80,6 +83,7 @@ public sealed class Config
             }
         }
         c._path = path;
+        if (!CombatSearch.Modes.Contains(c.Lookahead)) c.Lookahead = "off";
         c.BadgeCount = Math.Clamp(c.BadgeCount, 0, 10);
         c.RowCount = Math.Clamp(c.RowCount, 1, Hud.MaxRows);
         c.HudScale = Math.Clamp(c.HudScale, 0.6f, 2f);
