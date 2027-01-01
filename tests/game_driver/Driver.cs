@@ -16,6 +16,7 @@ using MegaCrit.Sts2.Core.Modding;
 using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Nodes;
 using MegaCrit.Sts2.Core.Nodes.CommonUi;
+using MegaCrit.Sts2.Core.Nodes.Screens.Capstones;
 using MegaCrit.Sts2.Core.Nodes.Screens.Map;
 using MegaCrit.Sts2.Core.Nodes.Screens.Overlays;
 using MegaCrit.Sts2.Core.Random;
@@ -178,6 +179,13 @@ namespace CoachTest
                 if (Coach._state == ScanState.NoRun && last != ScanState.NoRun) break;
                 last = Coach._state;
                 if (Assist.TryDismissFtueModal()) { await Wait(0.2); continue; }
+                if (Scan?.Note == "paused" && NCapstoneContainer.Instance?.CurrentCapstoneScreen is Node cap && Assist.FindAll<NConfirmButton>(cap).FirstOrDefault(Assist.Clickable) is { } capOk)
+                {
+                    capOk.ForceClick();
+                    moved = now;
+                    await Wait(0.3);
+                    continue;
+                }
                 if (now - moved > 25)
                 {
                     Say("stuck", new JsonObject { ["state"] = Coach._state.ToString(), ["note"] = Scan?.Note, ["overlay"] = NOverlayStack.Instance?.Peek()?.GetType().Name, ["modal"] = NModalContainer.Instance?.OpenModal?.GetType().Name });
@@ -188,7 +196,7 @@ namespace CoachTest
                 }
                 if (Coach._state is not (ScanState.Ask or ScanState.Auto) || Coach._hash == 0 || Coach._serial == serial) { since = now; continue; }
                 if (Coach._state == ScanState.Ask && (Coach._shown != Coach._serial || Coach._moves == null)) { since = now; continue; }
-                if (Coach._peek)   // the open map is only looked at: its advice is there too, then back
+                if (Coach._peek && NMapScreen.Instance is { IsOpen: true } ms && ms._backButton is { Visible: true } && Assist.Clickable(ms._backButton))
                 {
                     if (now - since < 0.3) continue;
                     Say("looked at the map", new JsonObject { ["panel"] = Coach._hud.Dump() });
@@ -200,7 +208,13 @@ namespace CoachTest
                 if (now - since < 0.12) continue;   // (as a very quick player)
                 Decision d = r.Decision;
                 bool ask = Coach._state == ScanState.Ask;
-                int row = 0;
+                int row = r.AutoIndex >= 0 ? r.AutoIndex : 0;
+                if (!ask && row < d.Actions.Count && d.Actions[row].Verb == Verb.DiscardPotion)
+                {
+                    int safe = d.Actions.FindIndex(a => a.Verb != Verb.DiscardPotion);
+                    if (safe < 0) { since = now; continue; }
+                    row = safe;
+                }
                 if (ask)
                 {
                     List<CoachLoop.Move> moves = Coach._moves!;

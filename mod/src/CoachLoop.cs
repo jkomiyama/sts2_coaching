@@ -41,6 +41,7 @@ public sealed class CoachLoop
         public required DecisionKind Kind;
         public required string Where;
         public required int Step;
+        public int Act = -1;
         public CardSelectBuilder? Selection;
         public int[] Picked = Array.Empty<int>();
         public ulong Hash;
@@ -72,7 +73,7 @@ public sealed class CoachLoop
     private ScanState _state = ScanState.NoRun;
     private ulong _hash;
     private long _serial, _shown = -1, _revealed = -1;
-    private int _episode = -1, _step, _auto;
+    private int _episode = -1, _step, _auto, _autoIndex;
     private bool _again;            // the same decision is asked again: its step number stays
     private bool _peek;             // the open map, looked at during another decision
     private DecisionKind _kind;
@@ -327,7 +328,9 @@ public sealed class CoachLoop
         _busySince = -1;
         Decision d = r.Decision;
         bool ask = r.State == ScanState.Ask;
-        bool peek = d.Kind == DecisionKind.Map && !LeftRewards() && (r.MapPeek || (_asked != null && _asked.Kind != DecisionKind.Map && InputLog.Events.Count == 0));
+        int actNow = d.Episode?.Run?.CurrentActIndex ?? -1;
+        bool sameAct = _asked == null || _asked.Act < 0 || actNow < 0 || _asked.Act == actNow;
+        bool peek = d.Kind == DecisionKind.Map && sameAct && !LeftRewards() && (r.MapPeek || (_asked != null && _asked.Kind != DecisionKind.Map && InputLog.Events.Count == 0));
         int step = _again && ask && !peek && _step > 0 ? _step : _step + 1;
         byte[] frame = _frames.Encode(d, _episode, step, _auto);
         ulong hash = FrameSource.ContentHash(frame);
@@ -358,6 +361,7 @@ public sealed class CoachLoop
         _actions.Clear();
         _actions.AddRange(d.Actions);
         _labels = Enumerable.Range(0, d.Actions.Count).Select(i => Labels.Of(d, i)).ToList();
+        _autoIndex = r.AutoIndex >= 0 && r.AutoIndex < _labels.Count ? r.AutoIndex : 0;
         _faces = _labels.Select((l, i) => Face(d.Actions[i], l, i)).ToList();
         _where = Where(d);
         _moves = null;
@@ -379,7 +383,7 @@ public sealed class CoachLoop
             if (_prevStep >= 0) req.Header["prev_step_id"] = _prevStep;
             _asked = new Asked
             {
-                Actions = new List<LegalAction>(d.Actions), Labels = _labels, Kind = d.Kind, Where = _where, Step = _step, Hash = hash,
+                Actions = new List<LegalAction>(d.Actions), Labels = _labels, Kind = d.Kind, Where = _where, Step = _step, Act = actNow, Hash = hash,
                 Selection = r.Selection, Picked = r.Selection != null ? (int[])r.Selection.Context.OptionPicked.Clone() : Array.Empty<int>(),
             };
             _prevAction = _prevStep = -1;
@@ -424,7 +428,7 @@ public sealed class CoachLoop
         string trouble = Trouble(out bool bad);
         if (_state == ScanState.Auto)
         {
-            _hud.SetRows(_labels.Take(1).Select(l => new HudRow(l, null, false)).ToList());
+            _hud.SetRows(_autoIndex < _labels.Count ? new List<HudRow> { new(_labels[_autoIndex], null, false) } : new List<HudRow>());
             _hud.SetStatus(trouble.Length > 0 ? trouble : Texts.Get("only_move"), bad);
             return;
         }
