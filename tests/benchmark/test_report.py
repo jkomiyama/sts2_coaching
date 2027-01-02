@@ -62,8 +62,24 @@ class PairedRates(unittest.TestCase):
             make_report(out, 3, partial=True)
             self.assertFalse((out / "report.md").exists())
             self.assertEqual(json.loads((out / "interim.json").read_bytes())["seeds"], 1)
+            timeout = [panel[1], CHARS[-1], MODES[-1], SCOPES[-1]]
+            with self.assertRaises(ValueError):
+                make_report(out, 3, timeout=[panel[0], *timeout[1:]])
+            with self.assertRaises(ValueError):
+                make_report(out, 3, partial=True, timeout=timeout)
+            make_report(out, 3, timeout=timeout)
+            report = json.loads((out / "report.json").read_bytes())
+            self.assertEqual(report["timeout"], timeout)
+            self.assertEqual(report["results"][3]["timeouts"], 1)
+            self.assertEqual(report["results"][3]["cap"], 0)
+            self.assertEqual(report["results"][3]["games"], 36)
+            pairs_csv = (out / "report-pairs.csv").read_text(encoding="utf-8-sig")
+            self.assertEqual(pairs_csv.count("wall_timeout"), 1)
+            self.assertEqual(len(path.read_bytes().splitlines()), 143)
             with path.open("a", encoding="utf-8") as f:
                 print(json.dumps(jobs[-1]), file=f)
+            with self.assertRaises(ValueError):
+                make_report(out, 3, timeout=timeout)
             make_report(out, 3)
             with (out / "report-pairs.csv").open(encoding="utf-8-sig", newline="") as f:
                 pairs = list(csv.DictReader(f))

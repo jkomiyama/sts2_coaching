@@ -1,6 +1,6 @@
 # 先読みの勝率比較
 
-[ゲーム本体での動作確認と公開モデルの途中集計（2027年1月1日）](VALIDATION.md)
+[ゲーム本体での動作確認と公開モデルの49,152ランの集計（2027年1月2日）](VALIDATION.md)
 
 [公開モデル 80,312](https://doi.org/10.6084/m9.figshare.35510521.v1) の `coach-latest-ema.pt` を用いる。配布ファイルの SHA-256 を起動時に検査する。ゲームはインストール済みの v0.115.0 を使用し、普段のセーブや Steam には接続しない。
 
@@ -27,6 +27,8 @@ powershell -ExecutionPolicy Bypass -File tests/benchmark/build.ps1
 .venv\Scripts\python tests/benchmark/report.py runs/panel --partial
 .venv\Scripts\python tests/benchmark/report.py runs/panel
 ```
+
+通常は未完のランが1件でもあれば最終集計しない。例外として、ほかの全ランの終了を期限にすると決めた特定の1件が、その時点でまだ実行中の場合のみ、`--timeout SEED CHARACTER MODE SCOPE` で時間切れ負けとして別記できる。指定した条件以外に未完のランがある場合や、指定したランが既に終了した場合はエラーになる。ゲームの記録は書き換えず、時間切れの1件は探索回数などの集計から除く。実行失敗の代わりには使わない。
 
 ## 比較条件
 

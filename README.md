@@ -133,7 +133,7 @@ scripts\build.ps1 -Test; .venv\Scripts\python tests\play_in_game.py C:\sts2-test
 
 `play_in_game.py` は、ゲームのコピー(約3GB)をSteamなし・別のセーブ領域で動かします。テスト専用の自動操作MODが実際のボタンで手を指し、コーチがその手を正しく認識したかを照合します。普段のゲームとセーブには触れません。
 
-[先読みの検証結果と勝率の途中集計](https://github.com/jkomiyama/sts2_coaching/blob/search/tests/benchmark/VALIDATION.md)と[勝率比較の手順](https://github.com/jkomiyama/sts2_coaching/blob/search/tests/benchmark/README.md)を掲載しています。
+[先読みの実機検証と49,152ランの勝率比較](https://github.com/jkomiyama/sts2_coaching/blob/search/tests/benchmark/VALIDATION.md)と[勝率比較の手順](https://github.com/jkomiyama/sts2_coaching/blob/search/tests/benchmark/README.md)を掲載しています。
 
 先読みの動作テストは、通常戦7回、エリート戦2回、ボス戦1回を6キャラのA10とDreadで行います。テスト用のマップと初期HPを使い、3つの設定をメニューから切り替えます。勝率の測定には使えません。
 
